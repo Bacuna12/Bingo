@@ -1,0 +1,11 @@
+# Ejemplo de archivo de cartones.
+# Formato: NUMERO_INTERNO: números en orden de lectura (fila por fila).
+# Las líneas que empiezan con # se ignoran.
+
+# --- Bingo de 75 balotas (24 números; el centro es casilla libre) ---
+1: 5 22 33 51 70 12 18 40 47 62 8 29 55 66 14 16 36 58 74 1 25 44 60 68
+2: 3 17 31 46 61 7 21 38 50 64 11 26 53 72 15 30 42 57 75 9 19 45 59 63
+
+# --- Bingo de 90 balotas (15 números, 5 por fila) ---
+# Cambia el tipo de bingo a 90 y quita el # de estas líneas:
+# 10: 4 23 37 61 85 12 30 48 72 90 9 25 56 66 79

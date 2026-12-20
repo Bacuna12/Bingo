@@ -1,0 +1,1054 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bingo - Cantador de balotas</title>
+<style>
+  :root {
+    --bg: #0f172a; --panel: #1e293b; --panel2: #273449; --text: #f1f5f9; --muted: #94a3b8; --accent: #fbbf24;
+    --B: #3b82f6; --I: #ef4444; --N: #f8fafc; --G: #22c55e; --O: #f59e0b; --n90: #a855f7;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+  header { text-align: center; padding: 14px 10px 4px; }
+  header h1 { margin: 0; font-size: 1.6rem; letter-spacing: 4px; color: var(--accent); }
+  header p { margin: 4px 0 0; color: var(--muted); font-size: .9rem; }
+
+  main { display: grid; grid-template-columns: minmax(280px, 380px) 1fr; gap: 16px; padding: 14px; max-width: 1300px; margin: 0 auto; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  .cards-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 0 14px 30px; max-width: 1300px; margin: 0 auto; }
+  @media (max-width: 860px) { .cards-grid { grid-template-columns: 1fr; } }
+
+  .panel { background: var(--panel); border-radius: 16px; padding: 16px; }
+  .panel h2 { margin: 0 0 10px; font-size: 1.1rem; color: var(--accent); }
+
+  .stage { text-align: center; }
+  .ball {
+    width: 230px; height: 230px; margin: 6px auto 12px; border-radius: 50%;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 32% 28%, #fff 0, #fff 8%, var(--ballcolor, #475569) 9%, var(--ballcolor, #475569) 100%);
+    box-shadow: 0 10px 30px rgba(0,0,0,.5), inset -12px -14px 30px rgba(0,0,0,.35);
+  }
+  .ball.pop { animation: pop .5s ease; }
+  @keyframes pop { 0% { transform: scale(.3) rotate(-90deg); opacity: 0; } 70% { transform: scale(1.08); } 100% { transform: scale(1) rotate(0); opacity: 1; } }
+  .ball .letter { font-size: 2.6rem; font-weight: 900; color: #fff; text-shadow: 0 2px 6px rgba(0,0,0,.5); line-height: 1; }
+  .ball .num { font-size: 6rem; font-weight: 900; line-height: 1; color: #fff; text-shadow: 0 3px 8px rgba(0,0,0,.5); }
+  .ball.N .letter, .ball.N .num { color: #1e293b; text-shadow: none; }
+  .ball.empty .num { font-size: 3rem; }
+  .words { min-height: 28px; font-size: 1.15rem; color: var(--muted); margin-bottom: 10px; }
+  .count { font-size: .95rem; color: var(--muted); margin-bottom: 10px; }
+  .count b { color: var(--text); }
+
+  .win-banner { background: #166534; border: 2px solid #4ade80; color: #fff; font-weight: 800; padding: 10px; border-radius: 12px; margin-bottom: 12px; }
+
+  .btns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  button, select, input[type=text] { font: inherit; border: 0; border-radius: 10px; padding: 10px 14px; background: var(--panel2); color: var(--text); }
+  button { cursor: pointer; }
+  select { cursor: pointer; }
+  button:hover:not(:disabled) { filter: brightness(1.2); }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  button.primary { background: var(--accent); color: #1e1b0b; font-weight: 800; font-size: 1.2rem; padding: 14px 26px; }
+  button.danger { background: #7f1d1d; }
+  button.on { background: #166534; }
+  button.green { background: #166534; font-weight: 700; }
+
+  .opts { margin-top: 14px; display: grid; gap: 8px; text-align: left; font-size: .9rem; color: var(--muted); }
+  .opts label { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .opts select { padding: 6px 8px; max-width: 200px; }
+  .opts input[type=checkbox], .chk input { width: 18px; height: 18px; }
+
+  .last { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; justify-content: center; }
+  .chip { min-width: 54px; padding: 6px 8px; border-radius: 999px; text-align: center; font-weight: 800; font-size: .9rem; background: var(--panel2); display: inline-block; }
+  .chip.B { background: var(--B); } .chip.I { background: var(--I); } .chip.G { background: var(--G); } .chip.O { background: var(--O); color: #1e1b0b; }
+  .chip.N { background: var(--N); color: #1e293b; } .chip.X { background: var(--n90); }
+
+  .board { display: grid; gap: 5px; }
+  .row { display: grid; gap: 5px; align-items: center; }
+  .row .tag { width: 34px; height: 34px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-weight: 900; color: #fff; }
+  .cell { aspect-ratio: 1; display: flex; align-items: center; justify-content: center; border-radius: 8px; background: #0b1220; color: #475569; font-weight: 700; font-size: clamp(.7rem, 1.6vw, 1.05rem); transition: background .2s, color .2s, transform .2s; }
+  .cell.hit { color: #fff; transform: scale(1.04); }
+  .cell.hit.B { background: var(--B); } .cell.hit.I { background: var(--I); } .cell.hit.G { background: var(--G); }
+  .cell.hit.O { background: var(--O); color: #1e1b0b; } .cell.hit.N { background: var(--N); color: #1e293b; } .cell.hit.X { background: var(--n90); }
+  .cell.current { outline: 3px solid var(--accent); animation: blink 1s infinite; }
+  @keyframes blink { 50% { outline-color: transparent; } }
+  h3.sub { margin: 0 0 8px; font-size: 1rem; color: var(--muted); font-weight: 600; }
+
+  /* Cartones */
+  textarea { width: 100%; border-radius: 10px; border: 0; padding: 10px; background: #0b1220; color: var(--text); font: .9rem ui-monospace, Menlo, Consolas, monospace; resize: vertical; min-height: 110px; }
+  .hint { font-size: .82rem; color: var(--muted); margin: 6px 0 10px; line-height: 1.4; }
+  .hint code { background: #0b1220; padding: 1px 5px; border-radius: 4px; }
+  .log { font-size: .85rem; margin-top: 8px; max-height: 140px; overflow: auto; line-height: 1.5; }
+  .ok { color: #4ade80; } .bad { color: #f87171; } .warn { color: #fbbf24; }
+  .cardlist { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; max-height: 190px; overflow: auto; }
+  .cardchip { background: var(--panel2); border-radius: 999px; padding: 4px 6px 4px 12px; font-weight: 700; font-size: .85rem; display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  .cardchip span.x { background: #7f1d1d; border-radius: 50%; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; font-size: .7rem; }
+  .vrow { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  .vrow input[type=text] { width: 140px; }
+  .vrow select { max-width: 100%; }
+  .chk { display: flex; align-items: center; gap: 8px; font-size: .9rem; color: var(--muted); margin: 6px 0 10px; }
+
+  .verdict { margin-top: 10px; }
+  .verdict .big { font-size: 1.35rem; font-weight: 900; margin-bottom: 6px; }
+  .verdict .alt { margin: 6px 0; font-size: .95rem; }
+  table.bcard { border-collapse: separate; border-spacing: 4px; margin: 10px 0; }
+  table.bcard th { width: 46px; height: 34px; border-radius: 8px; color: #fff; font-weight: 900; }
+  table.bcard td { width: 46px; height: 46px; text-align: center; border-radius: 8px; background: #0b1220; color: #94a3b8; font-weight: 800; }
+  table.bcard td.mk { background: #166534; color: #fff; }
+  table.bcard td.need { background: #7f1d1d; color: #fff; outline: 2px solid #f87171; }
+  table.bcard td.free { background: #854d0e; color: #fff; }
+  table.bcard td.win { outline: 3px solid var(--accent); }
+  .near { margin-top: 12px; font-size: .92rem; }
+  .near div { padding: 6px 0; border-bottom: 1px solid var(--panel2); }
+
+  /* Registro por foto */
+  [hidden] { display: none !important; }
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.78); z-index: 50; display: flex; align-items: flex-start; justify-content: center; overflow: auto; padding: 14px; }
+  .modal-box { background: var(--panel); border-radius: 16px; padding: 16px; width: min(820px, 100%); }
+  .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; color: var(--accent); font-size: 1.1rem; }
+  .modal-head button { padding: 6px 12px; }
+  #phCanvas { display: block; margin: 8px auto; max-width: 100%; max-height: 62vh; width: auto; height: auto; touch-action: none; cursor: crosshair; border-radius: 8px; background: #000; }
+  .ph-flex { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start; margin-bottom: 8px; }
+  #phThumb { max-width: 210px; max-height: 270px; border-radius: 8px; border: 2px solid var(--panel2); }
+  table.phgrid { border-collapse: separate; border-spacing: 4px; }
+  table.phgrid th { width: 46px; height: 30px; border-radius: 8px; color: #fff; font-weight: 900; }
+  table.phgrid td { padding: 0; width: auto; height: auto; background: none; text-align: center; }
+  table.phgrid td.free { background: #854d0e; color: #fff; border-radius: 8px; font-weight: 800; }
+  table.phgrid input { width: 46px; height: 46px; text-align: center; font: 800 1.05rem system-ui, sans-serif; border-radius: 8px; border: 2px solid transparent; background: #0b1220; color: #fff; padding: 0; -moz-appearance: textfield; }
+  table.phgrid.n90 input { width: 38px; height: 42px; font-size: .95rem; }
+  table.phgrid input::-webkit-outer-spin-button, table.phgrid input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  table.phgrid input.low { border-color: #fbbf24; }
+  table.phgrid input.empty { border-color: #f87171; }
+  table.phgrid input.err { border-color: #f87171; background: #3b1212; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎱 BINGO 🎱</h1>
+  <p>Cantador automático de balotas y verificador de cartones</p>
+</header>
+
+<main>
+  <section class="panel stage">
+    <div id="winBanner" class="win-banner" hidden></div>
+    <div id="ball" class="ball empty"><span class="letter"></span><span class="num">?</span></div>
+    <div id="words" class="words">Presiona «Sacar balota» para empezar</div>
+    <div class="count">Han salido <b id="drawnCount">0</b> de <b id="total">75</b> · quedan <b id="left">75</b></div>
+
+    <div class="btns"><button id="draw" class="primary">🎲 Sacar balota</button></div>
+    <div class="btns" style="margin-top:10px">
+      <button id="auto">▶ Automático</button>
+      <button id="repeat">🔊 Repetir</button>
+      <button id="undo">↩ Deshacer</button>
+      <button id="reset" class="danger">🗑 Nuevo juego</button>
+    </div>
+
+    <div class="opts">
+      <label>Tipo de bingo
+        <select id="mode">
+          <option value="75">75 balotas (B-I-N-G-O)</option>
+          <option value="90">90 balotas</option>
+        </select>
+      </label>
+      <label>Segundos entre balotas (automático)
+        <select id="secs">
+          <option value="4">4 s</option><option value="6">6 s</option><option value="8" selected>8 s</option>
+          <option value="10">10 s</option><option value="15">15 s</option><option value="20">20 s</option>
+        </select>
+      </label>
+      <label>Voz del anunciante
+        <select id="gender">
+          <option value="f">👩 Mujer</option>
+          <option value="m">👨 Hombre</option>
+          <option value="alt">👩👨 Alternar mujer y hombre</option>
+        </select>
+      </label>
+      <label>Voz específica (opcional)
+        <select id="voiceSel"><option value="auto">Automática</option></select>
+      </label>
+      <label>Anunciar con voz <input type="checkbox" id="speak" checked></label>
+      <label>Decir también los dígitos (ej. «seis, cinco») <input type="checkbox" id="digits" checked></label>
+      <div class="btns"><button id="testVoice">🔈 Probar voz</button></div>
+    </div>
+
+    <div class="last" id="last"></div>
+  </section>
+
+  <section class="panel">
+    <h3 class="sub">Tablero (las balotas que han salido se iluminan)</h3>
+    <div id="board" class="board"></div>
+    <h3 class="sub" style="margin-top:18px">Orden de salida</h3>
+    <div class="last" id="order" style="justify-content:flex-start"></div>
+  </section>
+</main>
+
+<div class="cards-grid">
+  <!-- REGISTRO DE CARTONES -->
+  <section class="panel">
+    <h2>📥 Cartones registrados</h2>
+    <div class="btns" style="justify-content:flex-start;margin-bottom:6px">
+      <button id="photoBtn" class="green">📷 Tomar foto</button>
+      <button id="galleryBtn" class="green">🖼 Elegir fotos</button>
+      <button id="manualBtn">✍ Ingresar a mano</button>
+    </div>
+    <div class="hint">Con una foto del cartón, el sistema lee los números y tú solo revisas y guardas. Puedes elegir varias fotos a la vez.</div>
+    <input type="file" id="photoInput" accept="image/*" capture="environment" hidden>
+    <input type="file" id="galleryInput" accept="image/*" multiple hidden>
+    <div class="hint">
+      Un cartón por línea, con su <b>número interno</b> primero y luego los números <b>en orden de lectura</b> (fila por fila, de izquierda a derecha).<br>
+      Bingo de 75: <code>12: 5 22 33 51 70 12 18 40 47 62 8 29 55 66 14 16 36 58 74 1 25 44 60 68</code> (24 números; el centro es libre).<br>
+      Bingo de 90: <code>12: 4 23 37 61 85 12 30 48 72 90 9 25 56 66 79</code> (15 números, 5 por fila).
+    </div>
+    <textarea id="importInput" placeholder="Pega aquí los cartones…"></textarea>
+    <div class="btns" style="margin-top:8px; justify-content:flex-start">
+      <button id="addCards" class="green">➕ Agregar cartones</button>
+      <button id="fileBtn">📂 Cargar archivo</button>
+      <button id="exportCards">💾 Descargar copia</button>
+      <button id="clearCards" class="danger">Borrar todos</button>
+    </div>
+    <input type="file" id="fileInput" accept=".txt,.csv,.json,text/plain" hidden>
+    <div class="hint" style="margin-bottom:0">Acepta archivos .txt, .csv o .json. Los cartones se guardan en este navegador.</div>
+    <div id="importLog" class="log"></div>
+    <div id="cardCount" class="hint"></div>
+    <div id="cardList" class="cardlist"></div>
+  </section>
+
+  <!-- VERIFICAR BINGO -->
+  <section class="panel">
+    <h2>✅ Verificar bingo</h2>
+    <label class="hint" style="display:block;margin:0 0 4px">¿Qué se está jugando?</label>
+    <div class="vrow"><select id="pattern"></select></div>
+    <div class="vrow">
+      <input type="text" id="cardId" placeholder="N.º del cartón" inputmode="numeric" autocomplete="off">
+      <button id="verify" class="primary" style="padding:10px 18px;font-size:1rem">¡Verificar BINGO!</button>
+    </div>
+    <label class="chk"><input type="checkbox" id="alertWin"> Avisar y pausar si algún cartón registrado ya tiene bingo</label>
+    <div id="verdict" class="verdict"></div>
+    <div class="btns" style="justify-content:flex-start;margin-top:12px"><button id="nearBtn">🏁 Ver cartones más cerca de ganar</button></div>
+    <div id="near" class="near"></div>
+  </section>
+</div>
+
+<!-- Ventana de registro por foto -->
+<div id="phModal" class="modal" hidden>
+  <div class="modal-box">
+    <div class="modal-head"><b id="phTitle">Registrar cartón por foto</b><button id="phClose">✕ Cerrar</button></div>
+
+    <div id="phCrop">
+      <div class="hint">Con el dedo o el mouse, <b>encierra solo la cuadrícula de números</b> del cartón (sin el título ni el número del cartón). Funciona mejor con buena luz y la foto de frente.</div>
+      <canvas id="phCanvas"></canvas>
+      <div class="btns" style="margin-top:8px">
+        <button id="phRotate">↻ Girar</button>
+        <button id="phSkip">Omitir foto</button>
+        <button id="phRead" class="primary" style="font-size:1rem;padding:10px 18px">🔍 Leer cartón</button>
+      </div>
+    </div>
+
+    <div id="phReview" hidden>
+      <div id="phMsg" class="hint"></div>
+      <div class="ph-flex"><img id="phThumb" alt="Foto del cartón"><div id="phGrid"></div></div>
+      <div class="vrow">
+        <input type="text" id="phId" placeholder="N.º del cartón" inputmode="numeric" autocomplete="off">
+        <button id="phSave" class="green">💾 Guardar cartón</button>
+        <button id="phBack">↩ Volver a la foto</button>
+      </div>
+      <div id="phErr" class="log bad"></div>
+    </div>
+    <div id="phStatus" class="hint"></div>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const STORE = 'bingo-state-v1', CARDS = 'bingo-cards-v1', PREFS = 'bingo-prefs-v1';
+  const COLORS = { B: '#3b82f6', I: '#ef4444', N: '#f8fafc', G: '#22c55e', O: '#f59e0b', X: '#a855f7' };
+  const PATTERNS = {
+    75: [['full','Cartón lleno'],['anyline','Cualquier línea (fila, columna o diagonal)'],['hline','Línea horizontal'],['vline','Línea vertical'],['diag','Diagonal'],['corners','Cuatro esquinas'],['x','Letra X'],['frame','Marco (borde)']],
+    90: [['full','Cartón lleno (bingo)'],['line','Una línea (fila)']]
+  };
+
+  let state = { mode: 75, drawn: [] };
+  let cards = { 75: [], 90: [] };
+  let timer = null, voices = [], altFlag = false, lastG = 'f';
+
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+  const range = (a, b) => { const r = []; for (let i = a; i <= b; i++) r.push(i); return r; };
+  const getCards = () => cards[state.mode];
+
+  const letterOf = n => state.mode === 90 ? 'X' : n <= 15 ? 'B' : n <= 30 ? 'I' : n <= 45 ? 'N' : n <= 60 ? 'G' : 'O';
+  const showLetter = n => state.mode === 75 ? letterOf(n) : '';
+
+  const U = ['cero','uno','dos','tres','cuatro','cinco','seis','siete','ocho','nueve','diez','once','doce','trece','catorce','quince','dieciséis','diecisiete','dieciocho','diecinueve','veinte','veintiuno','veintidós','veintitrés','veinticuatro','veinticinco','veintiséis','veintisiete','veintiocho','veintinueve'];
+  const D = { 3:'treinta', 4:'cuarenta', 5:'cincuenta', 6:'sesenta', 7:'setenta', 8:'ochenta', 9:'noventa' };
+  const palabras = n => { if (n < 30) return U[n]; const t = Math.floor(n / 10), r = n % 10; return r ? `${D[t]} y ${U[r]}` : D[t]; };
+  const digitos = n => String(n).split('').map(d => U[+d]).join(', ');
+
+  /* ---------- almacenamiento ---------- */
+  const save = () => { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) {} };
+  const saveCards = () => { try { localStorage.setItem(CARDS, JSON.stringify(cards)); } catch (e) {} };
+  const PREF_IDS = ['secs', 'gender', 'speak', 'digits', 'pattern', 'alertWin', 'voiceSel'];
+  const savePrefs = () => {
+    const p = {};
+    PREF_IDS.forEach(id => { const el = $(id); p[id] = el.type === 'checkbox' ? el.checked : el.value; });
+    try { localStorage.setItem(PREFS, JSON.stringify(p)); } catch (e) {}
+  };
+  const loadPrefs = () => {
+    try {
+      const p = JSON.parse(localStorage.getItem(PREFS)) || {};
+      PREF_IDS.forEach(id => {
+        if (!(id in p)) return;
+        const el = $(id);
+        if (el.type === 'checkbox') el.checked = !!p[id];
+        else if ([...el.options].some(o => o.value === String(p[id]))) el.value = p[id];
+      });
+    } catch (e) {}
+  };
+  const load = () => {
+    try { const s = JSON.parse(localStorage.getItem(STORE)); if (s && (s.mode === 75 || s.mode === 90) && Array.isArray(s.drawn)) state = s; } catch (e) {}
+    try { const c = JSON.parse(localStorage.getItem(CARDS)); if (c && Array.isArray(c[75]) && Array.isArray(c[90])) cards = c; } catch (e) {}
+  };
+
+  /* ---------- voz ---------- */
+  const FEM = /(female|mujer|femenin|sabina|helena|laura|paulina|monica|mónica|paloma|elena|salom|dalia|camila|lupe|valentina|isabella|sofia|sofía|zira|catalina|maria|maría|marisol|luciana|lucia|lucía|carmen|esperanza|ximena|conchita|penelope|penélope|marta|nuria|ines|inés|jimena)/i;
+  const MAS = /(\bmale\b|hombre|masculin|jorge|pablo|diego|juan|carlos|raul|raúl|alvaro|álvaro|alonso|andres|andrés|gonzalo|tomas|tomás|pedro|miguel|enrique|antonio|luis|lorenzo|mateo|santiago|sergio|manuel|fernando|ricardo|rodrigo|eduardo)/i;
+
+  const loadVoices = () => {
+    if (!window.speechSynthesis) return;
+    voices = speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().startsWith('es'));
+    const pref = ['es-co', 'es-419', 'es-mx', 'es-us'];
+    voices.sort((a, b) => {
+      const ia = pref.indexOf(a.lang.toLowerCase()), ib = pref.indexOf(b.lang.toLowerCase());
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+    });
+    const sel = $('voiceSel'), prev = sel.value;
+    sel.innerHTML = '<option value="auto">Automática</option>';
+    voices.forEach((v, i) => { const o = document.createElement('option'); o.value = i; o.textContent = `${v.name} (${v.lang})`; sel.appendChild(o); });
+    if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+    try { const p = JSON.parse(localStorage.getItem(PREFS)) || {}; if (p.voiceSel && [...sel.options].some(o => o.value === String(p.voiceSel)) && prev === 'auto') sel.value = p.voiceSel; } catch (e) {}
+  };
+  if (window.speechSynthesis) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+
+  const pickVoice = g => {
+    const sel = $('voiceSel').value;
+    if (sel !== 'auto' && voices[sel]) return { v: voices[sel], pitch: g === 'f' ? 1.2 : 0.75 };
+    const re = g === 'f' ? FEM : MAS;
+    const v = voices.find(x => re.test(x.name));
+    if (v) return { v, pitch: 1 };
+    // Sin voz con ese género: se usa la misma voz con tono distinto
+    return { v: voices[0] || null, pitch: g === 'f' ? 1.3 : 0.65 };
+  };
+
+  const speak = (text, g) => {
+    if (!$('speak').checked || !window.speechSynthesis) return;
+    speechSynthesis.cancel();
+    const { v, pitch } = pickVoice(g || 'f');
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = v ? v.lang : 'es-CO';
+    if (v) u.voice = v;
+    u.pitch = pitch; u.rate = 0.9;
+    speechSynthesis.speak(u);
+  };
+  const nextGender = () => {
+    const g = $('gender').value;
+    if (g === 'alt') { altFlag = !altFlag; lastG = altFlag ? 'f' : 'm'; } else lastG = g;
+    return lastG;
+  };
+  const verifyGender = () => { const g = $('gender').value; return g === 'alt' ? 'f' : g; };
+
+  const phrase = n => {
+    const l = showLetter(n);
+    let t = l ? `${l}. ` : '';
+    t += `${palabras(n)}.`;
+    if ($('digits').checked && n >= 10) t += ` ${digitos(n)}.`;
+    return t;
+  };
+  const spokenNum = n => `${showLetter(n) ? showLetter(n) + ', ' : ''}${palabras(n)}`;
+
+  /* ---------- tablero y render ---------- */
+  const total = () => state.mode;
+  const cell = n => { const c = document.createElement('div'); c.className = 'cell'; c.id = 'c' + n; c.textContent = n; return c; };
+  const buildBoard = () => {
+    const b = $('board'); b.innerHTML = '';
+    if (state.mode === 75) {
+      ['B','I','N','G','O'].forEach((L, r) => {
+        const row = document.createElement('div'); row.className = 'row'; row.style.gridTemplateColumns = '34px repeat(15, 1fr)';
+        const tag = document.createElement('div'); tag.className = 'tag'; tag.textContent = L; tag.style.background = COLORS[L];
+        if (L === 'N') tag.style.color = '#1e293b';
+        row.appendChild(tag);
+        for (let i = 1; i <= 15; i++) row.appendChild(cell(r * 15 + i));
+        b.appendChild(row);
+      });
+    } else {
+      for (let r = 0; r < 9; r++) {
+        const row = document.createElement('div'); row.className = 'row'; row.style.gridTemplateColumns = 'repeat(10, 1fr)';
+        for (let i = 1; i <= 10; i++) row.appendChild(cell(r * 10 + i));
+        b.appendChild(row);
+      }
+    }
+  };
+  const chip = n => {
+    const c = document.createElement('div');
+    c.className = 'chip ' + letterOf(n);
+    c.textContent = (showLetter(n) ? showLetter(n) + ' ' : '') + n;
+    return c;
+  };
+
+  const render = animate => {
+    $('mode').value = state.mode;
+    $('total').textContent = total();
+    $('drawnCount').textContent = state.drawn.length;
+    $('left').textContent = total() - state.drawn.length;
+
+    document.querySelectorAll('.cell').forEach(c => { c.className = 'cell'; });
+    state.drawn.forEach((n, i) => {
+      const c = $('c' + n); if (!c) return;
+      c.classList.add('hit', letterOf(n));
+      if (i === state.drawn.length - 1) c.classList.add('current');
+    });
+
+    const ball = $('ball'), last = state.drawn[state.drawn.length - 1];
+    if (last) {
+      const L = letterOf(last);
+      ball.className = 'ball ' + L + (animate ? ' pop' : '');
+      ball.style.setProperty('--ballcolor', COLORS[L]);
+      ball.querySelector('.letter').textContent = showLetter(last);
+      ball.querySelector('.num').textContent = last;
+      $('words').textContent = (showLetter(last) ? showLetter(last) + ' · ' : '') + palabras(last);
+    } else {
+      ball.className = 'ball empty';
+      ball.style.setProperty('--ballcolor', '#475569');
+      ball.querySelector('.letter').textContent = '';
+      ball.querySelector('.num').textContent = '?';
+      $('words').textContent = 'Presiona «Sacar balota» para empezar';
+    }
+
+    const lastBox = $('last'); lastBox.innerHTML = '';
+    state.drawn.slice(-6, -1).reverse().forEach(n => lastBox.appendChild(chip(n)));
+    const order = $('order'); order.innerHTML = '';
+    state.drawn.forEach(n => order.appendChild(chip(n)));
+
+    const finished = state.drawn.length >= total();
+    $('draw').disabled = finished;
+    $('undo').disabled = !state.drawn.length;
+    $('repeat').disabled = !state.drawn.length;
+    if (finished) { stopAuto(); $('words').textContent = '¡Ya salieron todas las balotas!'; }
+    checkWinners();
+  };
+
+  /* ---------- sorteo ---------- */
+  const draw = () => {
+    const left = [];
+    for (let i = 1; i <= total(); i++) if (!state.drawn.includes(i)) left.push(i);
+    if (!left.length) return;
+    const buf = new Uint32Array(1); crypto.getRandomValues(buf);
+    const n = left[buf[0] % left.length];
+    state.drawn.push(n); save(); render(true);
+    speak(phrase(n), nextGender());
+  };
+  const startAuto = () => {
+    if (timer) return;
+    $('auto').textContent = '⏸ Pausar'; $('auto').classList.add('on');
+    draw();
+    timer = setInterval(draw, (+$('secs').value) * 1000);
+  };
+  function stopAuto() {
+    if (!timer) return;
+    clearInterval(timer); timer = null;
+    $('auto').textContent = '▶ Automático'; $('auto').classList.remove('on');
+  }
+  const fillPatterns = () => {
+    const sel = $('pattern'), prev = sel.value;
+    sel.innerHTML = '';
+    PATTERNS[state.mode].forEach(([v, t]) => { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); });
+    if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
+  };
+  const newGame = mode => {
+    stopAuto();
+    if (window.speechSynthesis) speechSynthesis.cancel();
+    state = { mode: mode || state.mode, drawn: [] };
+    save(); buildBoard(); fillPatterns(); render(); renderCards();
+    $('verdict').innerHTML = ''; $('near').innerHTML = '';
+  };
+
+  /* ---------- registro de cartones ---------- */
+  const colOK = a => a.every((v, i) => i === 12 || (v >= (i % 5) * 15 + 1 && v <= (i % 5) * 15 + 15));
+
+  // Devuelve {nums, warn} o {error}
+  const normalizeCard = raw => {
+    const mode = state.mode;
+    let a = raw.map(Number);
+    if (mode === 90) {
+      if (a.length !== 15) return { error: `necesita 15 números (tiene ${a.length})` };
+      if (a.some(v => v < 1 || v > 90)) return { error: 'hay números fuera de 1-90' };
+      if (new Set(a).size !== 15) return { error: 'hay números repetidos' };
+      return { nums: a };
+    }
+    if (a.length === 24) a.splice(12, 0, 0);
+    else if (a.length === 25) a[12] = 0;
+    else return { error: `necesita 24 números (tiene ${a.length})` };
+    const real = a.filter((v, i) => i !== 12);
+    if (real.some(v => v < 1 || v > 75)) return { error: 'hay números fuera de 1-75' };
+    if (new Set(real).size !== 24) return { error: 'hay números repetidos' };
+    if (colOK(a)) return { nums: a };
+    const t = a.map((_, i) => a[(i % 5) * 5 + Math.floor(i / 5)]);
+    if (colOK(t)) return { nums: t, warn: 'estaba escrito por columnas; lo reordené' };
+    return { nums: a, warn: 'los números no respetan las columnas B-I-N-G-O; revisa el orden' };
+  };
+
+  const parseLine = line => {
+    const exp = state.mode === 75 ? [24, 25] : [15];
+    const m = line.match(/^([^:;|=]+)[:;|=](.*)$/);
+    if (m) {
+      const id = m[1].replace(/cart[oó]n/i, '').replace(/^[\s#.\-]+|[\s]+$/g, '');
+      return { id: id || null, nums: m[2].match(/\d+/g) || [] };
+    }
+    const t = line.match(/\d+/g) || [];
+    if (exp.includes(t.length - 1)) return { id: t[0], nums: t.slice(1) };
+    return { id: null, nums: t };
+  };
+
+  const nextAutoId = () => {
+    const ns = getCards().map(c => parseInt(c.id, 10)).filter(n => !isNaN(n));
+    return String((ns.length ? Math.max(...ns) : 0) + 1);
+  };
+
+  const importText = text => {
+    const log = [];
+    let added = 0, updated = 0;
+    text.split(/\r?\n/).forEach((line, idx) => {
+      line = line.trim();
+      if (!line || line.startsWith('#') || line.startsWith('//')) return;
+      const p = parseLine(line);
+      const r = normalizeCard(p.nums);
+      if (r.error) { log.push(`<div class="bad">✖ Línea ${idx + 1}: ${esc(r.error)}</div>`); return; }
+      const id = p.id || nextAutoId();
+      const list = getCards();
+      const pos = list.findIndex(c => String(c.id).toLowerCase() === String(id).toLowerCase());
+      if (pos >= 0) { list[pos] = { id, nums: r.nums }; updated++; } else { list.push({ id, nums: r.nums }); added++; }
+      if (r.warn) log.push(`<div class="warn">⚠ Cartón ${esc(id)}: ${esc(r.warn)}</div>`);
+    });
+    saveCards(); renderCards();
+    log.unshift(`<div class="ok">✔ ${added} cartón(es) agregado(s)${updated ? `, ${updated} actualizado(s)` : ''} (bingo de ${state.mode}).</div>`);
+    $('importLog').innerHTML = log.join('');
+  };
+
+  const jsonToText = data => {
+    const lines = [];
+    const pushCard = (id, nums) => { if (Array.isArray(nums)) lines.push(`${id == null ? '' : id}: ${nums.join(' ')}`); };
+    if (Array.isArray(data)) {
+      data.forEach(o => {
+        if (Array.isArray(o)) pushCard(o[0], o.slice(1));
+        else if (o && typeof o === 'object') pushCard(o.id ?? o.numero ?? o['número'] ?? o.carton ?? o['cartón'], o.numeros ?? o['números'] ?? o.nums ?? o.numbers ?? o.valores);
+      });
+    } else if (data && typeof data === 'object') {
+      Object.entries(data).forEach(([k, v]) => pushCard(k, v));
+    }
+    return lines.join('\n');
+  };
+
+  const importFile = file => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      let text = String(reader.result || '').trim();
+      if (text.startsWith('[') || text.startsWith('{')) {
+        try { text = jsonToText(JSON.parse(text)); } catch (e) { $('importLog').innerHTML = '<div class="bad">✖ El archivo JSON no es válido.</div>'; return; }
+      }
+      importText(text);
+    };
+    reader.readAsText(file);
+  };
+
+  const exportCards = () => {
+    const out = getCards().map(c => `${c.id}: ${c.nums.filter((v, i) => state.mode === 90 || i !== 12).join(' ')}`).join('\n');
+    if (!out) { $('importLog').innerHTML = '<div class="warn">No hay cartones para descargar.</div>'; return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([out + '\n'], { type: 'text/plain' }));
+    a.download = `cartones-bingo-${state.mode}.txt`;
+    a.click(); URL.revokeObjectURL(a.href);
+  };
+
+  const renderCards = () => {
+    const list = getCards();
+    $('cardCount').textContent = `${list.length} cartón(es) registrados para el bingo de ${state.mode} balotas.`;
+    const box = $('cardList'); box.innerHTML = '';
+    list.forEach(c => {
+      const el = document.createElement('div'); el.className = 'cardchip';
+      el.innerHTML = `#${esc(c.id)} <span class="x" title="Quitar">✕</span>`;
+      el.onclick = e => {
+        if (e.target.classList.contains('x')) {
+          if (confirm(`¿Quitar el cartón ${c.id}?`)) { cards[state.mode] = cards[state.mode].filter(x => x !== c); saveCards(); renderCards(); checkWinners(); }
+        } else { $('cardId').value = c.id; $('cardId').focus(); }
+      };
+      box.appendChild(el);
+    });
+  };
+
+  /* ---------- verificación ---------- */
+  const setsFor = p => {
+    if (state.mode === 90) {
+      const rows = [0, 1, 2].map(r => ({ label: `Fila ${r + 1}`, idx: range(r * 5, r * 5 + 4) }));
+      return p === 'line' ? rows : [{ label: 'Cartón lleno', idx: range(0, 14) }];
+    }
+    const rows = range(0, 4).map(r => ({ label: `Fila ${r + 1}`, idx: range(r * 5, r * 5 + 4) }));
+    const cols = range(0, 4).map(c => ({ label: `Columna ${'BINGO'[c]}`, idx: range(0, 4).map(r => r * 5 + c) }));
+    const d1 = { label: 'Diagonal ↘', idx: [0, 6, 12, 18, 24] }, d2 = { label: 'Diagonal ↗', idx: [4, 8, 12, 16, 20] };
+    switch (p) {
+      case 'hline': return rows;
+      case 'vline': return cols;
+      case 'diag': return [d1, d2];
+      case 'anyline': return [...rows, ...cols, d1, d2];
+      case 'corners': return [{ label: 'Cuatro esquinas', idx: [0, 4, 20, 24] }];
+      case 'x': return [{ label: 'Letra X', idx: [...new Set([...d1.idx, ...d2.idx])] }];
+      case 'frame': return [{ label: 'Marco', idx: [0, 1, 2, 3, 4, 5, 9, 10, 14, 15, 19, 20, 21, 22, 23, 24] }];
+      default: return [{ label: 'Cartón lleno', idx: range(0, 24) }];
+    }
+  };
+
+  const evalCard = (card, p) => {
+    const drawn = new Set(state.drawn);
+    const sets = setsFor(p).map(s => ({ ...s, missing: s.idx.filter(i => card.nums[i] !== 0 && !drawn.has(card.nums[i])) }));
+    const min = Math.min(...sets.map(s => s.missing.length));
+    return { win: min === 0, min, best: sets.filter(s => s.missing.length === min), drawn };
+  };
+
+  const cardHTML = (card, ev) => {
+    const target = new Set(ev.best.slice(0, 3).flatMap(s => s.idx));
+    const cellHTML = i => {
+      const v = card.nums[i];
+      const marked = v === 0 || ev.drawn.has(v);
+      let cls = [];
+      if (v === 0) cls.push('free'); else if (marked) cls.push('mk'); else if (target.has(i)) cls.push('need');
+      if (ev.win && target.has(i)) cls.push('win');
+      return `<td class="${cls.join(' ')}">${v === 0 ? '★' : v}</td>`;
+    };
+    let h = '<table class="bcard">';
+    if (state.mode === 75) {
+      h += '<tr>' + ['B','I','N','G','O'].map(L => `<th style="background:${COLORS[L]};${L === 'N' ? 'color:#1e293b' : ''}">${L}</th>`).join('') + '</tr>';
+      for (let r = 0; r < 5; r++) h += '<tr>' + range(0, 4).map(c => cellHTML(r * 5 + c)).join('') + '</tr>';
+    } else {
+      for (let r = 0; r < 3; r++) h += '<tr>' + range(0, 4).map(c => cellHTML(r * 5 + c)).join('') + '</tr>';
+    }
+    return h + '</table>';
+  };
+
+  const chipsHTML = nums => nums.map(n => chip(n).outerHTML).join(' ');
+
+  const verify = () => {
+    const out = $('verdict');
+    const id = $('cardId').value.trim();
+    if (!id) { out.innerHTML = '<span class="bad">Escribe el número del cartón.</span>'; return; }
+    const card = getCards().find(c => String(c.id).toLowerCase() === id.toLowerCase());
+    if (!card) { out.innerHTML = `<span class="bad">No encontré el cartón «${esc(id)}» entre los registrados para el bingo de ${state.mode} balotas.</span>`; speak(`No encontré el cartón ${id}`, verifyGender()); return; }
+    const ev = evalCard(card, $('pattern').value);
+    const patName = $('pattern').selectedOptions[0].textContent;
+    let h = '';
+    if (!state.drawn.length) h += '<div class="warn">Todavía no ha salido ninguna balota.</div>';
+    let say;
+    if (ev.win) {
+      h += `<div class="big ok">🏆 ¡BINGO VÁLIDO! Cartón ${esc(card.id)}</div>`;
+      h += `<div>Completó: ${ev.best.map(s => esc(s.label)).join(', ')} (${esc(patName)}).</div>`;
+      say = `Cartón ${card.id}. Bingo válido.`;
+    } else {
+      const miss0 = ev.best[0].missing.map(i => card.nums[i]);
+      h += `<div class="big bad">❌ El cartón ${esc(card.id)} NO tiene bingo</div>`;
+      h += `<div>Para «${esc(patName)}» le ${ev.min === 1 ? 'falta <b>1 número</b>' : `faltan <b>${ev.min} números</b>`}:</div>`;
+      if (ev.best.length === 1 || setsFor($('pattern').value).length === 1) {
+        h += `<div class="alt">${chipsHTML(miss0)}</div>`;
+      } else {
+        ev.best.slice(0, 4).forEach(s => { h += `<div class="alt"><b>${esc(s.label)}:</b> ${chipsHTML(s.missing.map(i => card.nums[i]))}</div>`; });
+        if (ev.best.length > 4) h += `<div class="hint">…y otras ${ev.best.length - 4} opciones.</div>`;
+      }
+      say = `Cartón ${card.id}. No tiene bingo. ` + (miss0.length <= 6
+        ? `Le ${miss0.length === 1 ? 'falta' : 'faltan'}: ${miss0.map(spokenNum).join('; ')}.`
+        : `Le faltan ${miss0.length} números.`);
+    }
+    h += `<div class="hint">Verificado con las ${state.drawn.length} balota(s) cantadas hasta ahora.</div>`;
+    h += cardHTML(card, ev);
+    h += '<div class="hint">Verde: ya salió · Rojo: falta · ★: casilla libre</div>';
+    out.innerHTML = h;
+    speak(say, verifyGender());
+  };
+
+  const nearest = () => {
+    const p = $('pattern').value, list = getCards();
+    const box = $('near');
+    if (!list.length) { box.innerHTML = '<div class="warn">No hay cartones registrados.</div>'; return; }
+    const rows = list.map(c => ({ c, ev: evalCard(c, p) })).sort((a, b) => a.ev.min - b.ev.min).slice(0, 8);
+    box.innerHTML = rows.map(({ c, ev }) => ev.win
+      ? `<div><b>#${esc(c.id)}</b> — <span class="ok">🏆 BINGO</span></div>`
+      : `<div><b>#${esc(c.id)}</b> — faltan ${ev.min}: ${chipsHTML(ev.best[0].missing.map(i => c.nums[i]))}</div>`).join('');
+  };
+
+  function checkWinners() {
+    const banner = $('winBanner');
+    if (!$('alertWin').checked || !$('pattern').value) { banner.hidden = true; return; }
+    const w = getCards().filter(c => evalCard(c, $('pattern').value).win);
+    if (w.length) {
+      banner.hidden = false;
+      banner.textContent = '🏆 ¡Bingo! Cartón(es) con premio: ' + w.map(c => '#' + c.id).join(', ');
+      stopAuto();
+    } else banner.hidden = true;
+  }
+
+  /* ---------- registro por foto (lectura OCR en el navegador) ---------- */
+  const ph = { queue: [], total: 0, idx: 0, img: null, rot: 0, src: document.createElement('canvas'), sel: null, drag: null, manual: false };
+  let tessPromise = null, worker = null;
+  const phStatus = t => { $('phStatus').textContent = t || ''; };
+  const phStep = s => { $('phCrop').hidden = s !== 'crop'; $('phReview').hidden = s !== 'review'; };
+
+  const loadTesseract = () => {
+    if (window.Tesseract) return Promise.resolve();
+    if (!tessPromise) tessPromise = new Promise((res, rej) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+      s.onload = res;
+      s.onerror = () => { tessPromise = null; rej(new Error('No se pudo cargar el lector de fotos (¿sin internet?)')); };
+      document.head.appendChild(s);
+    });
+    return tessPromise;
+  };
+  const getWorker = async () => {
+    await loadTesseract();
+    if (!worker) {
+      phStatus('Preparando el lector (la primera vez descarga unos MB)…');
+      worker = await Tesseract.createWorker('eng', 1, {
+        logger: m => { if (m.status === 'recognizing text') phStatus(`Leyendo números… ${Math.round(m.progress * 100)}%`); }
+      });
+      await worker.setParameters({ tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: '11' });
+    }
+    return worker;
+  };
+
+  const loadImageFile = file => new Promise((res, rej) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => { URL.revokeObjectURL(url); res(img); };
+    img.onerror = () => rej(new Error('No pude abrir la imagen'));
+    img.src = url;
+  });
+
+  // Dibuja la foto (con giro) en el lienzo de trabajo
+  const buildSrc = () => {
+    const img = ph.img, r = ph.rot % 4;
+    let w = img.naturalWidth, h = img.naturalHeight;
+    const sc = Math.min(1, 2200 / Math.max(w, h));
+    w = Math.round(w * sc); h = Math.round(h * sc);
+    const c = ph.src, swap = r % 2 === 1;
+    c.width = swap ? h : w; c.height = swap ? w : h;
+    const x = c.getContext('2d');
+    x.save(); x.translate(c.width / 2, c.height / 2); x.rotate(r * Math.PI / 2); x.drawImage(img, -w / 2, -h / 2, w, h); x.restore();
+    ph.sel = null;
+    drawCrop();
+  };
+  const drawCrop = () => {
+    const cv = $('phCanvas'), s = ph.src;
+    cv.width = s.width; cv.height = s.height;
+    const x = cv.getContext('2d');
+    x.drawImage(s, 0, 0);
+    if (ph.sel) {
+      const { x: sx, y: sy, w, h } = ph.sel;
+      x.fillStyle = 'rgba(0,0,0,.55)';
+      x.fillRect(0, 0, cv.width, sy);
+      x.fillRect(0, sy + h, cv.width, cv.height - sy - h);
+      x.fillRect(0, sy, sx, h);
+      x.fillRect(sx + w, sy, cv.width - sx - w, h);
+      x.strokeStyle = '#fbbf24'; x.lineWidth = Math.max(3, cv.width / 250);
+      x.strokeRect(sx, sy, w, h);
+    }
+  };
+  const cvPoint = e => {
+    const cv = $('phCanvas'), r = cv.getBoundingClientRect();
+    return {
+      x: Math.max(0, Math.min(cv.width, (e.clientX - r.left) * cv.width / r.width)),
+      y: Math.max(0, Math.min(cv.height, (e.clientY - r.top) * cv.height / r.height))
+    };
+  };
+
+  // Mejora de contraste en gris para que el OCR lea mejor
+  const enhance = (src, invert) => {
+    const c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
+    const x = c.getContext('2d'); x.drawImage(src, 0, 0);
+    const d = x.getImageData(0, 0, c.width, c.height), p = d.data, hist = new Array(256).fill(0);
+    for (let i = 0; i < p.length; i += 4) { const g = Math.round(.299 * p[i] + .587 * p[i + 1] + .114 * p[i + 2]); p[i] = g; hist[g]++; }
+    const n = c.width * c.height; let lo = 0, hi = 255, acc = 0;
+    for (let g = 0; g < 256; g++) { acc += hist[g]; if (acc >= n * .02) { lo = g; break; } }
+    acc = 0;
+    for (let g = 255; g >= 0; g--) { acc += hist[g]; if (acc >= n * .02) { hi = g; break; } }
+    const span = Math.max(1, hi - lo);
+    for (let i = 0; i < p.length; i += 4) {
+      let g = (p[i] - lo) * 255 / span; g = g < 0 ? 0 : g > 255 ? 255 : g;
+      if (invert) g = 255 - g;
+      p[i] = p[i + 1] = p[i + 2] = g;
+    }
+    x.putImageData(d, 0, 0);
+    return c;
+  };
+
+  const ocrTokens = async canvas => {
+    const w = await getWorker();
+    phStatus('Leyendo números…');
+    const { data } = await w.recognize(canvas);
+    let toks = [];
+    const push = (v, cx, cy, h, conf) => { if (v >= 1 && v <= state.mode) toks.push({ v, cx, cy, h, conf }); };
+    (data.words || []).forEach(wd => {
+      const t = (wd.text || '').replace(/\D/g, ''), b = wd.bbox;
+      if (!t || !b) return;
+      const h = b.y1 - b.y0, cy = (b.y0 + b.y1) / 2, wdt = b.x1 - b.x0;
+      if (t.length <= 2) push(+t, b.x0 + wdt / 2, cy, h, wd.confidence);
+      else if (t.length === 4) { push(+t.slice(0, 2), b.x0 + wdt * .25, cy, h, wd.confidence); push(+t.slice(2), b.x0 + wdt * .75, cy, h, wd.confidence); }
+    });
+    if (toks.length >= 4) {
+      const hs = toks.map(t => t.h).sort((a, b) => a - b), med = hs[Math.floor(hs.length / 2)];
+      toks = toks.filter(t => t.h >= med * .55 && t.h <= med * 1.8);
+    }
+    return toks;
+  };
+
+  const kmeans1D = (vals, k) => {
+    const mn = Math.min(...vals), mx = Math.max(...vals);
+    let cs = range(0, k - 1).map(i => mn + (mx - mn) * i / (k - 1));
+    for (let it = 0; it < 15; it++) {
+      const sum = Array(k).fill(0), cnt = Array(k).fill(0);
+      vals.forEach(v => { const b = nearestIdx(v, cs); sum[b] += v; cnt[b]++; });
+      cs = cs.map((c, i) => cnt[i] ? sum[i] / cnt[i] : c);
+    }
+    return cs;
+  };
+  const nearestIdx = (v, cs) => cs.reduce((b, c, i) => Math.abs(v - c) < Math.abs(v - cs[b]) ? i : b, 0);
+
+  // Coloca cada número leído en su casilla: columna según el valor, fila según la posición vertical
+  const layout75 = toks => {
+    const grid = Array.from({ length: 5 }, () => Array(5).fill(null));
+    if (toks.length) {
+      const cs = kmeans1D(toks.map(t => t.cy), 5);
+      for (let c = 0; c < 5; c++) {
+        const list = toks.filter(t => Math.min(4, Math.floor((t.v - 1) / 15)) === c).sort((a, b) => a.cy - b.cy);
+        const rows = c === 2 ? [0, 1, 3, 4] : [0, 1, 2, 3, 4];
+        if (list.length === rows.length) list.forEach((t, i) => { grid[rows[i]][c] = { v: t.v, conf: t.conf }; });
+        else list.forEach(t => {
+          let r = nearestIdx(t.cy, cs);
+          if (c === 2 && r === 2) r = t.cy < cs[2] ? 1 : 3;
+          const cur = grid[r][c];
+          if (!cur || t.conf > cur.conf) grid[r][c] = { v: t.v, conf: t.conf };
+        });
+      }
+    }
+    grid[2][2] = { v: 0, conf: 100 };
+    return grid;
+  };
+  const layout90 = toks => {
+    const grid = Array.from({ length: 3 }, () => Array(9).fill(null));
+    if (toks.length) {
+      const cs = kmeans1D(toks.map(t => t.cy), 3);
+      toks.forEach(t => {
+        const r = nearestIdx(t.cy, cs), c = t.v === 90 ? 8 : Math.floor(t.v / 10);
+        const cur = grid[r][c];
+        if (!cur || t.conf > cur.conf) grid[r][c] = { v: t.v, conf: t.conf };
+      });
+    }
+    return grid;
+  };
+
+  /* --- editor de la cuadrícula --- */
+  const readGrid = () => {
+    const m = state.mode, rows = m === 75 ? 5 : 3, cols = m === 75 ? 5 : 9;
+    const g = Array.from({ length: rows }, () => Array(cols).fill(0));
+    document.querySelectorAll('#phGrid input').forEach(i => { g[+i.dataset.r][+i.dataset.c] = parseInt(i.value, 10) || 0; });
+    return g;
+  };
+  const decade = v => v === 90 ? 8 : Math.floor(v / 10);
+  const validateGrid = () => {
+    const m = state.mode, g = readGrid(), errs = [], seen = {};
+    document.querySelectorAll('#phGrid input').forEach(i => i.classList.remove('err', 'empty'));
+    const mark = (r, c, cls) => { const i = document.querySelector(`#phGrid input[data-r="${r}"][data-c="${c}"]`); if (i) i.classList.add(cls); };
+    let empty = 0;
+    g.forEach((row, r) => row.forEach((v, c) => {
+      if (m === 75 && r === 2 && c === 2) return;
+      if (!v) { if (m === 75) { empty++; mark(r, c, 'empty'); } return; }
+      if (v < 1 || v > m) { errs.push(`El ${v} está fuera de 1-${m}`); mark(r, c, 'err'); return; }
+      if (m === 75 && (v < c * 15 + 1 || v > c * 15 + 15)) { errs.push(`El ${v} no va en la columna ${'BINGO'[c]} (${c * 15 + 1}-${c * 15 + 15})`); mark(r, c, 'err'); }
+      if (m === 90 && decade(v) !== c) { errs.push(`El ${v} no va en esa columna`); mark(r, c, 'err'); }
+      (seen[v] = seen[v] || []).push([r, c]);
+    }));
+    Object.entries(seen).forEach(([v, l]) => { if (l.length > 1) { errs.push(`El ${v} está repetido`); l.forEach(([r, c]) => mark(r, c, 'err')); } });
+    if (m === 75 && empty) errs.push(`Faltan ${empty} casilla(s) por llenar`);
+    if (m === 90) g.forEach((row, r) => { const n = row.filter(Boolean).length; if (n !== 5) errs.push(`La fila ${r + 1} tiene ${n} números (deben ser 5)`); });
+    let nums = null;
+    if (!errs.length) nums = m === 75 ? g.flat().map((v, i) => i === 12 ? 0 : v) : g.flatMap(row => row.filter(Boolean));
+    return { errs, nums };
+  };
+  const phValidate = () => {
+    const { errs } = validateGrid();
+    $('phErr').innerHTML = errs.slice(0, 4).map(e => `<div>✖ ${esc(e)}</div>`).join('') + (errs.length > 4 ? `<div>…y ${errs.length - 4} más</div>` : '');
+    $('phSave').disabled = errs.length > 0;
+  };
+
+  const showReview = (grid, msg, thumb) => {
+    const m = state.mode, rows = m === 75 ? 5 : 3, cols = m === 75 ? 5 : 9;
+    grid = grid || Array.from({ length: rows }, () => Array(cols).fill(null));
+    let h = `<table class="phgrid${m === 90 ? ' n90' : ''}">`;
+    if (m === 75) h += '<tr>' + ['B', 'I', 'N', 'G', 'O'].map(L => `<th style="background:${COLORS[L]};${L === 'N' ? 'color:#1e293b' : ''}">${L}</th>`).join('') + '</tr>';
+    for (let r = 0; r < rows; r++) {
+      h += '<tr>';
+      for (let c = 0; c < cols; c++) {
+        if (m === 75 && r === 2 && c === 2) { h += '<td class="free">★</td>'; continue; }
+        const e = grid[r][c], v = e && e.v ? e.v : '', low = e && e.conf < 70;
+        h += `<td><input type="number" inputmode="numeric" min="1" max="${m}" data-r="${r}" data-c="${c}" value="${v}" class="${low ? 'low' : ''}"></td>`;
+      }
+      h += '</tr>';
+    }
+    $('phGrid').innerHTML = h + '</table>';
+    $('phMsg').innerHTML = msg;
+    const img = $('phThumb');
+    if (thumb) { img.src = thumb; img.hidden = false; } else img.hidden = true;
+    $('phId').value = nextAutoId();
+    $('phBack').hidden = ph.manual;
+    phStep('review');
+    phStatus('');
+    phValidate();
+  };
+
+  /* --- flujo --- */
+  const closeModal = () => { ph.queue = []; ph.manual = false; $('phModal').hidden = true; document.body.style.overflow = ''; phStatus(''); };
+
+  const nextPhoto = async () => {
+    const file = ph.queue.shift();
+    if (!file) { closeModal(); return; }
+    ph.idx++; ph.manual = false;
+    try { ph.img = await loadImageFile(file); } catch (e) { alert(e.message); return nextPhoto(); }
+    ph.rot = 0;
+    $('phTitle').textContent = `Registrar cartón por foto (${ph.idx} de ${ph.total})`;
+    $('phModal').hidden = false; document.body.style.overflow = 'hidden';
+    phStep('crop'); phStatus(''); $('phRead').disabled = false;
+    buildSrc();
+  };
+  const startPhotos = files => {
+    files = files.filter(f => f.type.startsWith('image/'));
+    if (!files.length) return;
+    ph.queue = files; ph.total = files.length; ph.idx = 0;
+    nextPhoto();
+  };
+  const openManual = () => {
+    ph.manual = true; ph.queue = [];
+    $('phTitle').textContent = `Ingresar cartón a mano (bingo de ${state.mode})`;
+    $('phModal').hidden = false; document.body.style.overflow = 'hidden';
+    showReview(null, 'Escribe los números del cartón. El cursor avanza solo al completar cada número.', '');
+  };
+
+  const readCard = async () => {
+    const sel = ph.sel || { x: 0, y: 0, w: ph.src.width, h: ph.src.height };
+    const scale = Math.max(.5, Math.min(3, 1500 / sel.w));
+    const wc = document.createElement('canvas');
+    wc.width = Math.round(sel.w * scale); wc.height = Math.round(sel.h * scale);
+    const x = wc.getContext('2d'); x.imageSmoothingQuality = 'high';
+    x.drawImage(ph.src, sel.x, sel.y, sel.w, sel.h, 0, 0, wc.width, wc.height);
+    const thumb = wc.toDataURL('image/jpeg', .7);
+    $('phRead').disabled = true;
+    try {
+      let toks = await ocrTokens(enhance(wc, false));
+      const target = state.mode === 75 ? 24 : 15;
+      if (new Set(toks.map(t => t.v)).size < target * .8) {
+        phStatus('Probando otra forma de lectura…');
+        const t2 = await ocrTokens(enhance(wc, true));
+        if (t2.length > toks.length) toks = t2;
+      }
+      const grid = state.mode === 75 ? layout75(toks) : layout90(toks);
+      const found = grid.flat().filter(e => e && e.v).length;
+      showReview(grid, `Leí <b>${found}</b> de ${target} números. <b>Revisa con la foto:</b> las casillas en rojo faltan o están mal y las amarillas tienen poca seguridad.`, thumb);
+    } catch (e) {
+      showReview(null, `<span class="bad">No pude leer la foto automáticamente (${esc(e.message || e)}).</span> Escribe los números mirando la foto.`, thumb);
+    }
+    $('phRead').disabled = false;
+  };
+
+  const savePhotoCard = () => {
+    const { errs, nums } = validateGrid();
+    if (errs.length) return;
+    const id = $('phId').value.trim() || nextAutoId();
+    const list = getCards();
+    const pos = list.findIndex(c => String(c.id).toLowerCase() === id.toLowerCase());
+    if (pos >= 0) {
+      if (!confirm(`Ya existe el cartón ${id}. ¿Reemplazarlo?`)) return;
+      list[pos] = { id, nums };
+    } else list.push({ id, nums });
+    saveCards(); renderCards(); checkWinners();
+    $('importLog').innerHTML = `<div class="ok">✔ Cartón ${esc(id)} guardado.</div>`;
+    if (ph.manual) showReview(null, `<span class="ok">✔ Cartón ${esc(id)} guardado.</span> Escribe el siguiente o cierra la ventana.`, '');
+    else nextPhoto();
+  };
+
+  const pcv = $('phCanvas');
+  pcv.onpointerdown = e => { pcv.setPointerCapture(e.pointerId); ph.drag = cvPoint(e); ph.sel = null; };
+  pcv.onpointermove = e => {
+    if (!ph.drag) return;
+    const p = cvPoint(e);
+    ph.sel = { x: Math.min(ph.drag.x, p.x), y: Math.min(ph.drag.y, p.y), w: Math.abs(p.x - ph.drag.x), h: Math.abs(p.y - ph.drag.y) };
+    drawCrop();
+  };
+  pcv.onpointerup = () => { ph.drag = null; if (ph.sel && (ph.sel.w < 40 || ph.sel.h < 40)) { ph.sel = null; drawCrop(); } };
+
+  $('photoBtn').onclick = () => $('photoInput').click();
+  $('galleryBtn').onclick = () => $('galleryInput').click();
+  $('manualBtn').onclick = openManual;
+  $('photoInput').onchange = e => { startPhotos([...e.target.files]); e.target.value = ''; };
+  $('galleryInput').onchange = e => { startPhotos([...e.target.files]); e.target.value = ''; };
+  $('phRotate').onclick = () => { ph.rot = (ph.rot + 1) % 4; buildSrc(); };
+  $('phSkip').onclick = nextPhoto;
+  $('phRead').onclick = readCard;
+  $('phBack').onclick = () => { phStep('crop'); phStatus(''); };
+  $('phSave').onclick = savePhotoCard;
+  $('phClose').onclick = closeModal;
+  $('phId').addEventListener('keydown', e => { if (e.key === 'Enter') savePhotoCard(); });
+  $('phGrid').addEventListener('focusin', e => { if (e.target.tagName === 'INPUT') e.target.select(); });
+  $('phGrid').addEventListener('input', e => {
+    const t = e.target;
+    if (t.tagName !== 'INPUT') return;
+    t.classList.remove('low');
+    phValidate();
+    if (t.value.length >= 2) {
+      const all = [...$('phGrid').querySelectorAll('input')], nx = all[all.indexOf(t) + 1];
+      if (nx) nx.focus();
+    }
+  });
+
+  /* ---------- eventos ---------- */
+  $('draw').onclick = draw;
+  $('auto').onclick = () => timer ? stopAuto() : startAuto();
+  $('secs').onchange = () => { if (timer) { stopAuto(); startAuto(); } };
+  $('repeat').onclick = () => { const n = state.drawn[state.drawn.length - 1]; if (n) speak(phrase(n), lastG); };
+  $('undo').onclick = () => { if (!state.drawn.length) return; state.drawn.pop(); save(); render(); };
+  $('reset').onclick = () => { if (!state.drawn.length || confirm('¿Empezar un juego nuevo? Se borrarán las balotas que ya salieron (los cartones se conservan).')) newGame(); };
+  $('mode').onchange = e => {
+    const m = +e.target.value;
+    if (!state.drawn.length || confirm('Cambiar el tipo de bingo reinicia el juego. ¿Continuar?')) newGame(m); else e.target.value = state.mode;
+  };
+  $('testVoice').onclick = () => { const g = $('gender').value === 'alt' ? (altFlag ? 'm' : 'f') : $('gender').value; if ($('gender').value === 'alt') altFlag = !altFlag; speak('Bingo. B. Siete. Siete.', g); };
+  $('addCards').onclick = () => { const t = $('importInput').value.trim(); if (!t) { $('importLog').innerHTML = '<div class="warn">Pega primero los cartones.</div>'; return; } importText(t); $('importInput').value = ''; };
+  $('fileBtn').onclick = () => $('fileInput').click();
+  $('fileInput').onchange = e => { if (e.target.files[0]) importFile(e.target.files[0]); e.target.value = ''; };
+  $('exportCards').onclick = exportCards;
+  $('clearCards').onclick = () => { if (getCards().length && confirm(`¿Borrar los ${getCards().length} cartones registrados?`)) { cards[state.mode] = []; saveCards(); renderCards(); $('importLog').innerHTML = ''; checkWinners(); } };
+  $('verify').onclick = verify;
+  $('cardId').addEventListener('keydown', e => { if (e.key === 'Enter') verify(); });
+  $('nearBtn').onclick = nearest;
+  $('pattern').onchange = () => { $('verdict').innerHTML = ''; $('near').innerHTML = ''; checkWinners(); };
+  $('alertWin').onchange = checkWinners;
+  PREF_IDS.forEach(id => $(id).addEventListener('change', savePrefs));
+
+  document.addEventListener('keydown', e => {
+    if (['TEXTAREA', 'SELECT', 'INPUT'].includes(document.activeElement.tagName)) return;
+    if (e.code === 'Space') { e.preventDefault(); draw(); }
+    if (e.key === 'r' || e.key === 'R') $('repeat').click();
+  });
+
+  /* ---------- inicio ---------- */
+  load();
+  buildBoard();
+  fillPatterns();
+  loadPrefs();
+  renderCards();
+  render();
+})();
+</script>
+</body>
+</html>
