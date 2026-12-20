@@ -204,6 +204,7 @@
       <button id="addCards" class="green">➕ Agregar cartones</button>
       <button id="fileBtn">📂 Cargar archivo</button>
       <button id="exportCards">💾 Descargar copia</button>
+      <button id="repoBtn">☁ Cargar del repositorio</button>
       <button id="clearCards" class="danger">Borrar todos</button>
     </div>
     <input type="file" id="fileInput" accept=".txt,.csv,.json,text/plain" hidden>
@@ -467,7 +468,7 @@
     stopAuto();
     if (window.speechSynthesis) speechSynthesis.cancel();
     state = { mode: mode || state.mode, drawn: [] };
-    save(); buildBoard(); fillPatterns(); render(); renderCards();
+    save(); buildBoard(); fillPatterns(); render(); renderCards(); loadFromRepo(true);
     $('verdict').innerHTML = ''; $('near').innerHTML = '';
   };
 
@@ -564,8 +565,24 @@
     if (!out) { $('importLog').innerHTML = '<div class="warn">No hay cartones para descargar.</div>'; return; }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([out + '\n'], { type: 'text/plain' }));
-    a.download = `cartones-bingo-${state.mode}.txt`;
+    a.download = `cartones-${state.mode}.txt`;
     a.click(); URL.revokeObjectURL(a.href);
+  };
+
+  // Lee cartones-75.txt o cartones-90.txt del repositorio (misma carpeta que la página)
+  const loadFromRepo = async auto => {
+    const name = `cartones-${state.mode}.txt`;
+    if (auto && getCards().length) return;
+    try {
+      const res = await fetch(name, { cache: 'no-store' });
+      if (!res.ok) throw new Error('no existe');
+      const text = (await res.text()).trim();
+      if (!text) throw new Error('vacío');
+      importText(text);
+      $('importLog').insertAdjacentHTML('afterbegin', `<div class="ok">☁ Archivo ${name} leído del repositorio.</div>`);
+    } catch (e) {
+      if (!auto) $('importLog').innerHTML = `<div class="warn">No encontré el archivo ${name} en el repositorio (o la página se abrió sin internet).</div>`;
+    }
   };
 
   const renderCards = () => {
@@ -1027,6 +1044,7 @@
   $('fileBtn').onclick = () => $('fileInput').click();
   $('fileInput').onchange = e => { if (e.target.files[0]) importFile(e.target.files[0]); e.target.value = ''; };
   $('exportCards').onclick = exportCards;
+  $('repoBtn').onclick = () => loadFromRepo(false);
   $('clearCards').onclick = () => { if (getCards().length && confirm(`¿Borrar los ${getCards().length} cartones registrados?`)) { cards[state.mode] = []; saveCards(); renderCards(); $('importLog').innerHTML = ''; checkWinners(); } };
   $('verify').onclick = verify;
   $('cardId').addEventListener('keydown', e => { if (e.key === 'Enter') verify(); });
@@ -1048,6 +1066,7 @@
   loadPrefs();
   renderCards();
   render();
+  loadFromRepo(true);
 })();
 </script>
 </body>

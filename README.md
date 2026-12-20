@@ -46,6 +46,16 @@ Un cartón por línea: primero su número interno, luego los números en orden d
 - Archivos admitidos: `.txt`, `.csv` y `.json`. Mira `ejemplo-cartones.txt`.
 - Los cartones de 75 y de 90 balotas se guardan por separado.
 
+## Guardar los cartones en GitHub
+
+Los cartones se guardan en el navegador, pero puedes dejarlos también en el repositorio para usarlos en cualquier dispositivo:
+
+1. Registra los cartones y presiona **💾 Descargar copia**. Se descarga `cartones-75.txt` (o `cartones-90.txt` si estás en el bingo de 90).
+2. Sube ese archivo a la carpeta principal del repositorio (**Add file → Upload files**) y confirma el cambio. Si ya existía, se reemplaza.
+3. Al abrir la página, si el navegador no tiene cartones registrados, los carga solos desde ese archivo. También puedes usar **☁ Cargar del repositorio** en cualquier momento (agrega los nuevos y actualiza los que tengan el mismo número).
+
+Ojo: si el repositorio es público, cualquiera puede ver los cartones. Quitar un cartón de la página no lo borra del archivo del repositorio; hay que actualizar el archivo.
+
 ## Publicarlo en GitHub Pages
 
 1. Crea un repositorio nuevo en GitHub (por ejemplo `bingo`).
