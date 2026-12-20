@@ -38,9 +38,14 @@
   meter, progress { width: 100%; }
   .level { height: 8px; background:#0b1220; border-radius:6px; overflow:hidden; margin: 6px auto 0; max-width: 300px; }
   .level > div { height:100%; width:0; background: var(--accent); }
+  [hidden] { display: none !important; }
+  #askModal { position: fixed; inset: 0; background: rgba(0,0,0,.78); z-index: 90; display: flex; align-items: center; justify-content: center; padding: 14px; }
+  #askModal .box { background: var(--panel); border-radius: 16px; padding: 18px; width: min(460px, 100%); text-align: center; }
+  #askModal p { font-size: 1.1rem; line-height: 1.4; margin: 6px 0 14px; }
 </style>
 </head>
 <body>
+<div id="askModal" hidden><div class="box"><p id="askText"></p><div class="btns"><button id="askNo">Cancelar</button><button id="askYes" class="primary">Sí, continuar</button></div></div></div>
 <main>
   <h1>🎙 Grabador de voces del bingo</h1>
   <div class="sub">Graba cada balota con tu voz para que el TV las diga aunque no tenga voz integrada</div>
@@ -268,6 +273,14 @@
     setStatus(`Descargado voces-${v}-${m}.zip con ${files.length} grabaciones. Envíaselo a Claude en el chat.`, 'ok');
   };
 
+  /* ---------- confirmación propia (los navegadores de TV a veces no muestran confirm) ---------- */
+  const askConfirm = msg => new Promise(res => {
+    const m = $('askModal'), yes = $('askYes'), no = $('askNo');
+    $('askText').textContent = msg; m.hidden = false;
+    const done = v => { m.hidden = true; yes.onclick = no.onclick = null; res(v); };
+    yes.onclick = () => done(true); no.onclick = () => done(false); no.focus();
+  });
+
   /* ---------- eventos ---------- */
   $('rec').onclick = () => recording ? stopRec() : startRec();
   $('play').onclick = playClip;
@@ -275,7 +288,7 @@
   $('next').onclick = () => go(cur + 1);
   $('zip').onclick = downloadZip;
   $('wipe').onclick = async () => {
-    if (!have.size || !confirm(`¿Borrar las ${have.size} grabaciones de esta voz y este tipo de bingo? Si no las has descargado se pierden.`)) return;
+    if (!have.size || !(await askConfirm(`¿Borrar las ${have.size} grabaciones de esta voz y este tipo de bingo? Si no las has descargado se pierden.`))) return;
     for (const n of [...have.keys()]) await tx('readwrite', s => s.delete(key(n)));
     have = new Map(); cur = 1; setStatus('Grabaciones borradas.'); render();
   };

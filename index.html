@@ -40,6 +40,8 @@
   .count { font-size: .95rem; color: var(--muted); margin-bottom: 10px; }
   .count b { color: var(--text); }
 
+  .resume { background: #78350f; border: 2px solid var(--accent); color: #fff; padding: 10px; border-radius: 12px; margin-bottom: 12px; font-size: .95rem; }
+  .resume .btns { margin-top: 8px; }
   .win-banner { background: #166534; border: 2px solid #4ade80; color: #fff; font-weight: 800; padding: 10px; border-radius: 12px; margin-bottom: 12px; }
 
   .btns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
@@ -101,6 +103,12 @@
   .near { margin-top: 12px; font-size: .92rem; }
   .near div { padding: 6px 0; border-bottom: 1px solid var(--panel2); }
 
+  /* Ventana de confirmación propia (los navegadores de TV a veces no muestran las del navegador) */
+  #askModal { z-index: 90; align-items: center; }
+  #askModal .modal-box { width: min(460px, 100%); text-align: center; }
+  #askModal p { font-size: 1.15rem; line-height: 1.4; margin: 6px 0 16px; }
+  #askModal .btns button { min-width: 130px; font-size: 1.05rem; padding: 14px 18px; }
+  #askModal button:focus { outline: 3px solid var(--accent); }
   /* Registro por foto */
   [hidden] { display: none !important; }
   .modal { position: fixed; inset: 0; background: rgba(0,0,0,.78); z-index: 50; display: flex; align-items: flex-start; justify-content: center; overflow: auto; padding: 14px; }
@@ -130,6 +138,10 @@
 
 <main>
   <section class="panel stage">
+    <div id="resumeBanner" class="resume" hidden>
+      <div>⚠ Hay un juego guardado de antes: <b>ya figuran <span id="resumeN">0</span> balotas como salidas</b> y están marcadas en el tablero.</div>
+      <div class="btns"><button id="resumeKeep">Continuar este juego</button><button id="resumeNew" class="primary">Empezar juego nuevo</button></div>
+    </div>
     <div id="winBanner" class="win-banner" hidden></div>
     <div id="ball" class="ball empty"><span class="letter"></span><span class="num">?</span></div>
     <div id="words" class="words">Presiona «Sacar balota» para empezar</div>
@@ -239,6 +251,17 @@
   </section>
 </div>
 
+<!-- Ventana de confirmación -->
+<div id="askModal" class="modal" hidden>
+  <div class="modal-box">
+    <p id="askText"></p>
+    <div class="btns">
+      <button id="askNo">Cancelar</button>
+      <button id="askYes" class="primary">Sí, continuar</button>
+    </div>
+  </div>
+</div>
+
 <!-- Ventana de registro por foto -->
 <div id="phModal" class="modal" hidden>
   <div class="modal-box">
@@ -282,6 +305,17 @@
   let cards = { 75: [], 90: [] };
   let timer = null, voices = [], altFlag = false, lastG = 'f';
 
+  // Confirmación dentro de la página (en lugar de confirm() del navegador). Devuelve una promesa true/false.
+  const askConfirm = msg => new Promise(res => {
+    const m = $('askModal'), yes = $('askYes'), no = $('askNo');
+    $('askText').textContent = msg;
+    m.hidden = false;
+    const done = v => { m.hidden = true; yes.onclick = no.onclick = null; document.removeEventListener('keydown', key, true); res(v); };
+    const key = e => { if (e.key === 'Escape') { e.preventDefault(); done(false); } };
+    document.addEventListener('keydown', key, true);
+    yes.onclick = () => done(true); no.onclick = () => done(false);
+    no.focus();
+  });
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
   const range = (a, b) => { const r = []; for (let i = a; i <= b; i++) r.push(i); return r; };
   const getCards = () => cards[state.mode];
@@ -509,6 +543,7 @@
 
   /* ---------- sorteo ---------- */
   const draw = () => {
+    $('resumeBanner').hidden = true;
     const left = [];
     for (let i = 1; i <= total(); i++) if (!state.drawn.includes(i)) left.push(i);
     if (!left.length) return;
@@ -538,6 +573,7 @@
     stopAuto();
     if (window.speechSynthesis) speechSynthesis.cancel();
     state = { mode: mode || state.mode, drawn: [] };
+    $('resumeBanner').hidden = true;
     save(); buildBoard(); fillPatterns(); render(); renderCards(); loadFromRepo(true);
     $('verdict').innerHTML = ''; $('near').innerHTML = '';
   };
@@ -662,9 +698,9 @@
     list.forEach(c => {
       const el = document.createElement('div'); el.className = 'cardchip';
       el.innerHTML = `#${esc(c.id)} <span class="x" title="Quitar">✕</span>`;
-      el.onclick = e => {
+      el.onclick = async e => {
         if (e.target.classList.contains('x')) {
-          if (confirm(`¿Quitar el cartón ${c.id}?`)) { cards[state.mode] = cards[state.mode].filter(x => x !== c); saveCards(); renderCards(); checkWinners(); }
+          if (await askConfirm(`¿Quitar el cartón ${c.id}?`)) { cards[state.mode] = cards[state.mode].filter(x => x !== c); saveCards(); renderCards(); checkWinners(); }
         } else { $('cardId').value = c.id; $('cardId').focus(); }
       };
       box.appendChild(el);
@@ -1110,7 +1146,7 @@
     const file = ph.queue.shift();
     if (!file) { closeModal(); return; }
     ph.idx++; ph.manual = false;
-    try { ph.img = await loadImageFile(file); } catch (e) { alert(e.message); return nextPhoto(); }
+    try { ph.img = await loadImageFile(file); } catch (e) { $('importLog').innerHTML = `<div class="bad">✖ ${esc(e.message)}</div>`; return nextPhoto(); }
     ph.rot = 0;
     $('phTitle').textContent = `Registrar cartón por foto (${ph.idx} de ${ph.total})`;
     $('phModal').hidden = false; document.body.style.overflow = 'hidden';
@@ -1165,14 +1201,14 @@
     $('phRead').disabled = false;
   };
 
-  const savePhotoCard = () => {
+  const savePhotoCard = async () => {
     const { errs, nums } = validateGrid();
     if (errs.length) return;
     const id = $('phId').value.trim() || nextAutoId();
     const list = getCards();
     const pos = list.findIndex(c => String(c.id).toLowerCase() === id.toLowerCase());
     if (pos >= 0) {
-      if (!confirm(`Ya existe el cartón ${id}. ¿Reemplazarlo?`)) return;
+      if (!(await askConfirm(`Ya existe el cartón ${id}. ¿Reemplazarlo?`))) return;
       list[pos] = { id, nums };
     } else list.push({ id, nums });
     saveCards(); renderCards(); checkWinners();
@@ -1230,10 +1266,10 @@
   $('secs').onchange = () => { if (timer) { stopAuto(); startAuto(); } };
   $('repeat').onclick = () => { const n = state.drawn[state.drawn.length - 1]; if (n) announce(n, lastG); };
   $('undo').onclick = () => { if (!state.drawn.length) return; state.drawn.pop(); save(); render(); };
-  $('reset').onclick = () => { if (!state.drawn.length || confirm('¿Empezar un juego nuevo? Se borrarán las balotas que ya salieron (los cartones se conservan).')) newGame(); };
-  $('mode').onchange = e => {
+  $('reset').onclick = async () => { if (!state.drawn.length || await askConfirm('¿Empezar un juego nuevo? Se borrarán las balotas que ya salieron (los cartones se conservan).')) newGame(); };
+  $('mode').onchange = async e => {
     const m = +e.target.value;
-    if (!state.drawn.length || confirm('Cambiar el tipo de bingo reinicia el juego. ¿Continuar?')) newGame(m); else e.target.value = state.mode;
+    if (!state.drawn.length || await askConfirm('Cambiar el tipo de bingo reinicia el juego. ¿Continuar?')) newGame(m); else $('mode').value = state.mode;
   };
   $('testVoice').onclick = () => { const g = $('gender').value === 'alt' ? (altFlag ? 'm' : 'f') : $('gender').value; if ($('gender').value === 'alt') altFlag = !altFlag; announce(7, g); };
   $('addCards').onclick = () => { const t = $('importInput').value.trim(); if (!t) { $('importLog').innerHTML = '<div class="warn">Pega primero los cartones.</div>'; return; } importText(t); $('importInput').value = ''; };
@@ -1241,7 +1277,7 @@
   $('fileInput').onchange = e => { if (e.target.files[0]) importFile(e.target.files[0]); e.target.value = ''; };
   $('exportCards').onclick = exportCards;
   $('repoBtn').onclick = () => loadFromRepo(false);
-  $('clearCards').onclick = () => { if (getCards().length && confirm(`¿Borrar los ${getCards().length} cartones registrados?`)) { cards[state.mode] = []; saveCards(); renderCards(); $('importLog').innerHTML = ''; checkWinners(); } };
+  $('clearCards').onclick = async () => { if (getCards().length && await askConfirm(`¿Borrar los ${getCards().length} cartones registrados?`)) { cards[state.mode] = []; saveCards(); renderCards(); $('importLog').innerHTML = ''; checkWinners(); } };
   $('verify').onclick = verify;
   $('cardId').addEventListener('keydown', e => { if (e.key === 'Enter') verify(); });
   $('nearBtn').onclick = nearest;
@@ -1255,6 +1291,9 @@
     if (e.key === 'r' || e.key === 'R') $('repeat').click();
   });
 
+  $('resumeKeep').onclick = () => { $('resumeBanner').hidden = true; };
+  $('resumeNew').onclick = () => newGame();
+
   /* ---------- inicio ---------- */
   load();
   buildBoard();
@@ -1262,6 +1301,7 @@
   loadPrefs();
   renderCards();
   render();
+  if (state.drawn.length) { $('resumeN').textContent = state.drawn.length; $('resumeBanner').hidden = false; }
   loadFromRepo(true);
 })();
 </script>
