@@ -163,6 +163,13 @@
           <option value="alt">👩👨 Alternar mujer y hombre</option>
         </select>
       </label>
+      <label>Fuente de la voz
+        <select id="voiceSrc">
+          <option value="auto">Grabada si existe, si no la del navegador</option>
+          <option value="rec">Solo voz grabada (carpeta voces/)</option>
+          <option value="tts">Solo voz del navegador</option>
+        </select>
+      </label>
       <label>Voz específica (opcional)
         <select id="voiceSel"><option value="auto">Automática</option></select>
       </label>
@@ -170,6 +177,7 @@
       <label>Decir también los dígitos (ej. «seis, cinco») <input type="checkbox" id="digits" checked></label>
       <div class="btns"><button id="testVoice">🔈 Probar voz</button></div>
       <div id="voiceInfo" class="hint" style="margin:0"></div>
+      <div class="hint" style="margin:0">¿El TV no habla? <a href="grabador.html" target="_blank" style="color:#fbbf24">🎙 Graba tus propias voces</a></div>
     </div>
 
     <div class="last" id="last"></div>
@@ -289,7 +297,7 @@
   /* ---------- almacenamiento ---------- */
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) {} };
   const saveCards = () => { try { localStorage.setItem(CARDS, JSON.stringify(cards)); } catch (e) {} };
-  const PREF_IDS = ['secs', 'gender', 'speak', 'digits', 'pattern', 'alertWin', 'voiceSel'];
+  const PREF_IDS = ['secs', 'gender', 'speak', 'digits', 'pattern', 'alertWin', 'voiceSel', 'voiceSrc'];
   const savePrefs = () => {
     const p = {};
     PREF_IDS.forEach(id => { const el = $(id); p[id] = el.type === 'checkbox' ? el.checked : el.value; });
@@ -378,6 +386,40 @@
       setTimeout(() => { if (!started && !speechOK) noVoice('El navegador no reprodujo la voz.'); }, 3500);
     } catch (e) { console.error('voz:', e); noVoice('Error al usar la voz del navegador.'); }
   };
+  /* ---------- voz grabada: archivos MP3 en voces/<f|m>/<75|90>/<n>.mp3 (ver grabador.html) ---------- */
+  const missingClips = new Set();
+  let clipAudio = null;
+  // Devuelve true si una grabación empezó a sonar
+  const playClip = (n, g) => new Promise(res => {
+    const order = g === 'm' ? ['m', 'f'] : ['f', 'm'];
+    const tryNext = i => {
+      if (i >= order.length) return res(false);
+      const url = `voces/${order[i]}/${state.mode}/${n}.mp3`;
+      if (missingClips.has(url)) return tryNext(i + 1);
+      let settled = false;
+      const next = () => { if (!settled) { settled = true; tryNext(i + 1); } };
+      const a = new Audio(url);
+      a.onerror = () => { missingClips.add(url); next(); };
+      const pr = a.play();
+      if (pr && pr.then) pr.then(() => { if (!settled) { settled = true; clipAudio = a; res(true); } }).catch(err => {
+        if (err && err.name === 'NotAllowedError') { if (!settled) { settled = true; res(false); } } else next();
+      });
+      else { clipAudio = a; settled = true; res(true); }
+    };
+    tryNext(0);
+  });
+  const announce = async (n, g) => {
+    if (!$('speak').checked) return;
+    const src = $('voiceSrc').value;
+    if (src !== 'tts') {
+      try { if (clipAudio) clipAudio.pause(); } catch (e) {}
+      try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch (e) {}
+      if (await playClip(n, g)) { speechOK = true; voiceInfo('<span class="ok">🔊 Reproduciendo las voces grabadas.</span>'); return; }
+      if (src === 'rec') { voiceInfo(`<span class="warn">No encontré la grabación de la balota ${n} en la carpeta voces/.</span>`); chime(); return; }
+    }
+    speak(phrase(n), g);
+  };
+
   const nextGender = () => {
     const g = $('gender').value;
     if (g === 'alt') { altFlag = !altFlag; lastG = altFlag ? 'f' : 'm'; } else lastG = g;
@@ -473,7 +515,7 @@
     const buf = new Uint32Array(1); crypto.getRandomValues(buf);
     const n = left[buf[0] % left.length];
     state.drawn.push(n); save(); render(true);
-    speak(phrase(n), nextGender());
+    announce(n, nextGender());
   };
   const startAuto = () => {
     if (timer) return;
@@ -1186,14 +1228,14 @@
   $('draw').onclick = draw;
   $('auto').onclick = () => timer ? stopAuto() : startAuto();
   $('secs').onchange = () => { if (timer) { stopAuto(); startAuto(); } };
-  $('repeat').onclick = () => { const n = state.drawn[state.drawn.length - 1]; if (n) speak(phrase(n), lastG); };
+  $('repeat').onclick = () => { const n = state.drawn[state.drawn.length - 1]; if (n) announce(n, lastG); };
   $('undo').onclick = () => { if (!state.drawn.length) return; state.drawn.pop(); save(); render(); };
   $('reset').onclick = () => { if (!state.drawn.length || confirm('¿Empezar un juego nuevo? Se borrarán las balotas que ya salieron (los cartones se conservan).')) newGame(); };
   $('mode').onchange = e => {
     const m = +e.target.value;
     if (!state.drawn.length || confirm('Cambiar el tipo de bingo reinicia el juego. ¿Continuar?')) newGame(m); else e.target.value = state.mode;
   };
-  $('testVoice').onclick = () => { const g = $('gender').value === 'alt' ? (altFlag ? 'm' : 'f') : $('gender').value; if ($('gender').value === 'alt') altFlag = !altFlag; speak('Bingo. B. Siete. Siete.', g); };
+  $('testVoice').onclick = () => { const g = $('gender').value === 'alt' ? (altFlag ? 'm' : 'f') : $('gender').value; if ($('gender').value === 'alt') altFlag = !altFlag; announce(7, g); };
   $('addCards').onclick = () => { const t = $('importInput').value.trim(); if (!t) { $('importLog').innerHTML = '<div class="warn">Pega primero los cartones.</div>'; return; } importText(t); $('importInput').value = ''; };
   $('fileBtn').onclick = () => $('fileInput').click();
   $('fileInput').onchange = e => { if (e.target.files[0]) importFile(e.target.files[0]); e.target.value = ''; };

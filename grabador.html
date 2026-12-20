@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Grabador de voces del bingo</title>
+<style>
+  :root { --bg:#0f172a; --panel:#1e293b; --panel2:#273449; --text:#f1f5f9; --muted:#94a3b8; --accent:#fbbf24; --ok:#22c55e; --bad:#ef4444; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 760px; margin: 0 auto; padding: 14px; }
+  h1 { margin: 6px 0 2px; font-size: 1.4rem; color: var(--accent); text-align: center; }
+  .sub { text-align:center; color:var(--muted); font-size:.9rem; margin-bottom: 12px; }
+  .panel { background: var(--panel); border-radius: 16px; padding: 16px; margin-bottom: 14px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .row > label { flex:1 1 200px; font-size:.9rem; color:var(--muted); display:grid; gap:4px; }
+  select, button { font: inherit; border:0; border-radius:10px; padding:10px 14px; background: var(--panel2); color: var(--text); }
+  button { cursor:pointer; } button:disabled { opacity:.4; cursor:not-allowed; }
+  button.rec { background:#b91c1c; font-weight:800; font-size:1.15rem; padding:16px 28px; }
+  button.rec.on { background:#fff; color:#b91c1c; animation: pulse 1s infinite; }
+  button.green { background:#166534; font-weight:700; }
+  button.primary { background: var(--accent); color:#1e1b0b; font-weight:800; }
+  @keyframes pulse { 50% { opacity:.6; } }
+  .big { text-align:center; padding: 6px 0 10px; }
+  .big .what { font-size: 4.5rem; font-weight: 900; line-height: 1; }
+  .big .say { font-size: 1.15rem; color: var(--muted); margin-top: 6px; }
+  .status { text-align:center; min-height: 24px; margin: 8px 0; font-size: .95rem; }
+  .ok { color:#4ade80; } .bad { color:#f87171; } .warn { color:#fbbf24; }
+  .btns { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:8px; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(46px,1fr)); gap:6px; }
+  .cell { padding:10px 0; text-align:center; border-radius:8px; background:#0b1220; color:var(--muted); font-weight:800; cursor:pointer; }
+  .cell.done { background:#166534; color:#fff; }
+  .cell.cur { outline:3px solid var(--accent); }
+  .bar { height:10px; background:#0b1220; border-radius:6px; overflow:hidden; margin:10px 0 4px; }
+  .bar > div { height:100%; background: var(--ok); width:0; transition: width .2s; }
+  .hint { color: var(--muted); font-size:.85rem; line-height:1.5; }
+  ol { margin: 6px 0 0 18px; padding:0; color: var(--muted); font-size:.92rem; line-height:1.6; }
+  meter, progress { width: 100%; }
+  .level { height: 8px; background:#0b1220; border-radius:6px; overflow:hidden; margin: 6px auto 0; max-width: 300px; }
+  .level > div { height:100%; width:0; background: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>🎙 Grabador de voces del bingo</h1>
+  <div class="sub">Graba cada balota con tu voz para que el TV las diga aunque no tenga voz integrada</div>
+
+  <section class="panel">
+    <div class="row">
+      <label>Quién habla
+        <select id="voice"><option value="f">👩 Voz de mujer</option><option value="m">👨 Voz de hombre</option></select>
+      </label>
+      <label>Tipo de bingo
+        <select id="mode"><option value="75">75 balotas (B-I-N-G-O)</option><option value="90">90 balotas</option></select>
+      </label>
+    </div>
+    <div class="bar"><div id="barFill"></div></div>
+    <div id="progressTxt" class="hint"></div>
+  </section>
+
+  <section class="panel">
+    <div class="big">
+      <div class="what" id="what">—</div>
+      <div class="say" id="say"></div>
+    </div>
+    <div class="level"><div id="level"></div></div>
+    <div id="status" class="status"></div>
+    <div class="btns">
+      <button id="rec" class="rec">● Grabar</button>
+    </div>
+    <div class="btns">
+      <button id="play" disabled>▶ Escuchar</button>
+      <button id="prev">⏮ Anterior</button>
+      <button id="next">Siguiente ⏭</button>
+    </div>
+    <div class="hint" style="text-align:center;margin-top:10px">Pulsa <b>Grabar</b>, di la frase con voz clara y pulsa <b>Detener</b>. Si no te gusta, vuelve a grabar. Al guardar pasa solo a la siguiente.</div>
+  </section>
+
+  <section class="panel">
+    <div class="hint" style="margin-bottom:8px">Toca un número para ir a él. Verde = ya grabado.</div>
+    <div id="grid" class="grid"></div>
+  </section>
+
+  <section class="panel">
+    <div class="btns" style="margin-top:0">
+      <button id="zip" class="primary">⬇ Descargar grabaciones (.zip)</button>
+      <button id="wipe">🗑 Borrar estas grabaciones</button>
+    </div>
+    <ol>
+      <li>Graba todas las balotas (o las que quieras; las que falten las dirá la voz del navegador).</li>
+      <li>Pulsa <b>Descargar grabaciones</b>. Se guarda un archivo .zip en el celular.</li>
+      <li>Envíale ese .zip a Claude en el chat: lo convierte a MP3, limpia los silencios, iguala el volumen y lo sube al repositorio.</li>
+      <li>Después de publicarse, el bingo usa esas voces en cualquier dispositivo, también en el TV.</li>
+    </ol>
+    <div class="hint" style="margin-top:8px">Las grabaciones se guardan en este navegador hasta que las descargues. Si graba más de una voz (mujer y hombre) o los dos tipos de bingo, descarga un .zip por cada combinación.</div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const DB = 'bingo-voces', STORE = 'clips';
+  const U = ['cero','uno','dos','tres','cuatro','cinco','seis','siete','ocho','nueve','diez','once','doce','trece','catorce','quince','dieciséis','diecisiete','dieciocho','diecinueve','veinte','veintiuno','veintidós','veintitrés','veinticuatro','veinticinco','veintiséis','veintisiete','veintiocho','veintinueve'];
+  const D = { 3:'treinta', 4:'cuarenta', 5:'cincuenta', 6:'sesenta', 7:'setenta', 8:'ochenta', 9:'noventa' };
+  const palabras = n => { if (n < 30) return U[n]; const t = Math.floor(n / 10), r = n % 10; return r ? `${D[t]} y ${U[r]}` : D[t]; };
+  const letterOf = n => n <= 15 ? 'B' : n <= 30 ? 'I' : n <= 45 ? 'N' : n <= 60 ? 'G' : 'O';
+  const LNAME = { B: 'Be', I: 'I', N: 'Ene', G: 'Ge', O: 'O' };
+
+  let db = null, cur = 1, recorder = null, stream = null, chunks = [], recording = false, lastBlob = null, audioEl = null;
+  let have = new Map(); // n -> { blob, mime }
+  let ac = null, analyser = null, rafId = 0;
+
+  const key = n => `${$('voice').value}-${$('mode').value}-${n}`;
+  const total = () => +$('mode').value;
+  const setStatus = (t, cls) => { $('status').className = 'status ' + (cls || ''); $('status').textContent = t || ''; };
+
+  /* ---------- IndexedDB ---------- */
+  const openDB = () => new Promise((res, rej) => {
+    const r = indexedDB.open(DB, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+  const tx = (mode, fn) => new Promise((res, rej) => {
+    const t = db.transaction(STORE, mode), s = t.objectStore(STORE), r = fn(s);
+    t.oncomplete = () => res(r && r.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+  });
+  const loadAll = async () => {
+    have = new Map();
+    if (!db) return;
+    const prefix = `${$('voice').value}-${$('mode').value}-`;
+    await new Promise(res => {
+      const r = db.transaction(STORE).objectStore(STORE).openCursor();
+      r.onsuccess = () => {
+        const c = r.result;
+        if (!c) return res();
+        if (String(c.key).startsWith(prefix)) have.set(+String(c.key).slice(prefix.length), c.value);
+        c.continue();
+      };
+      r.onerror = () => res();
+    });
+  };
+
+  /* ---------- pantalla ---------- */
+  const promptOf = n => {
+    if ($('mode').value === '75') { const L = letterOf(n); return { what: `${L} ${n}`, say: `Di: «${LNAME[L]}, ${palabras(n)}»` }; }
+    return { what: String(n), say: `Di: «${palabras(n)}»` };
+  };
+  const render = () => {
+    const n = cur, p = promptOf(n);
+    $('what').textContent = p.what; $('say').textContent = p.say;
+    const g = $('grid'); g.innerHTML = '';
+    for (let i = 1; i <= total(); i++) {
+      const d = document.createElement('div');
+      d.className = 'cell' + (have.has(i) ? ' done' : '') + (i === cur ? ' cur' : '');
+      d.textContent = i; d.onclick = () => go(i);
+      g.appendChild(d);
+    }
+    const done = have.size;
+    $('barFill').style.width = (100 * done / total()) + '%';
+    $('progressTxt').textContent = `Grabadas ${done} de ${total()}.`;
+    $('play').disabled = !have.has(n);
+    $('zip').disabled = !done;
+    $('wipe').disabled = !done;
+  };
+  const go = n => { if (recording) return; cur = Math.max(1, Math.min(total(), n)); lastBlob = null; setStatus(have.has(cur) ? 'Ya grabada. Puedes escucharla o volver a grabarla.' : ''); render(); };
+
+  /* ---------- grabación ---------- */
+  const pickMime = () => ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/ogg'].find(m => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+
+  const meterLoop = () => {
+    if (!analyser) return;
+    const buf = new Uint8Array(analyser.fftSize);
+    analyser.getByteTimeDomainData(buf);
+    let max = 0; for (let i = 0; i < buf.length; i++) max = Math.max(max, Math.abs(buf[i] - 128));
+    $('level').style.width = Math.min(100, max / 128 * 140) + '%';
+    rafId = requestAnimationFrame(meterLoop);
+  };
+  const stopMeter = () => { cancelAnimationFrame(rafId); $('level').style.width = '0'; try { ac && ac.close(); } catch (e) {} ac = null; analyser = null; };
+
+  const startRec = async () => {
+    if (!navigator.mediaDevices || !window.MediaRecorder) { setStatus('Este navegador no permite grabar. Usa Chrome en el celular o el computador.', 'bad'); return; }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } });
+    } catch (e) { setStatus('No tengo permiso para usar el micrófono. Permítelo en el navegador y vuelve a intentar.', 'bad'); return; }
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      ac = new AC(); const src = ac.createMediaStreamSource(stream); analyser = ac.createAnalyser(); analyser.fftSize = 512; src.connect(analyser); meterLoop();
+    } catch (e) {}
+    const mime = pickMime();
+    chunks = [];
+    recorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+    recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    recorder.onstop = onStopped;
+    recorder.start();
+    recording = true;
+    $('rec').textContent = '■ Detener'; $('rec').classList.add('on');
+    ['prev', 'next', 'play'].forEach(id => $(id).disabled = true);
+    setStatus('Grabando… di: ' + promptOf(cur).say.replace('Di: ', ''), 'warn');
+  };
+  const stopRec = () => { if (recorder && recording) recorder.stop(); };
+
+  const onStopped = async () => {
+    recording = false;
+    stream && stream.getTracks().forEach(t => t.stop()); stream = null; stopMeter();
+    $('rec').textContent = '● Grabar'; $('rec').classList.remove('on');
+    ['prev', 'next'].forEach(id => $(id).disabled = false);
+    const mime = (recorder && recorder.mimeType) || chunks[0]?.type || 'audio/webm';
+    const blob = new Blob(chunks, { type: mime });
+    if (blob.size < 1500) { setStatus('No se oyó nada. Vuelve a grabar acercándote al micrófono.', 'bad'); render(); return; }
+    try {
+      await tx('readwrite', s => s.put({ blob, mime }, key(cur)));
+      have.set(cur, { blob, mime });
+    } catch (e) { setStatus('No pude guardar la grabación en el navegador.', 'bad'); render(); return; }
+    lastBlob = blob;
+    setStatus('✔ Guardada. Escúchala o pasa a la siguiente.', 'ok');
+    const saved = cur;
+    if (saved < total()) { cur = saved + 1; }
+    render();
+    // permite escuchar la recién grabada con ▶ aunque se haya pasado a la siguiente
+    $('play').dataset.n = saved; $('play').disabled = false;
+  };
+
+  const playClip = () => {
+    const n = +($('play').dataset.n || cur), c = have.get(n) || have.get(cur);
+    if (!c) return;
+    if (audioEl) { audioEl.pause(); URL.revokeObjectURL(audioEl.src); }
+    audioEl = new Audio(URL.createObjectURL(c.blob));
+    audioEl.play().catch(() => setStatus('El navegador no pudo reproducir esta grabación.', 'bad'));
+  };
+
+  /* ---------- ZIP (sin compresión) ---------- */
+  const crcTable = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc32 = u8 => { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = crcTable[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  const extOf = mime => /mp4|aac|m4a/.test(mime) ? 'm4a' : /ogg/.test(mime) ? 'ogg' : 'webm';
+  const buildZip = files => {
+    const enc = new TextEncoder(), parts = [], central = [];
+    let offset = 0;
+    files.forEach(f => {
+      const name = enc.encode(f.name), crc = crc32(f.data), size = f.data.length;
+      const h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true);
+      h.setUint16(10, 0, true); h.setUint16(12, 0x21, true); h.setUint32(14, crc, true); h.setUint32(18, size, true); h.setUint32(22, size, true);
+      h.setUint16(26, name.length, true); h.setUint16(28, 0, true);
+      parts.push(new Uint8Array(h.buffer), name, f.data);
+      const c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true);
+      c.setUint16(12, 0, true); c.setUint16(14, 0x21, true); c.setUint32(16, crc, true); c.setUint32(20, size, true); c.setUint32(24, size, true);
+      c.setUint16(28, name.length, true); c.setUint32(42, offset, true);
+      central.push(new Uint8Array(c.buffer), name);
+      offset += 30 + name.length + size;
+    });
+    const cdSize = central.reduce((a, b) => a + b.length, 0);
+    const e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, cdSize, true); e.setUint32(16, offset, true);
+    return new Blob([...parts, ...central, new Uint8Array(e.buffer)], { type: 'application/zip' });
+  };
+  const downloadZip = async () => {
+    const v = $('voice').value, m = $('mode').value, files = [];
+    for (const [n, c] of [...have.entries()].sort((a, b) => a[0] - b[0])) {
+      files.push({ name: `${v}/${m}/${n}.${extOf(c.mime)}`, data: new Uint8Array(await c.blob.arrayBuffer()) });
+    }
+    if (!files.length) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(buildZip(files));
+    a.download = `voces-${v}-${m}.zip`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setStatus(`Descargado voces-${v}-${m}.zip con ${files.length} grabaciones. Envíaselo a Claude en el chat.`, 'ok');
+  };
+
+  /* ---------- eventos ---------- */
+  $('rec').onclick = () => recording ? stopRec() : startRec();
+  $('play').onclick = playClip;
+  $('prev').onclick = () => go(cur - 1);
+  $('next').onclick = () => go(cur + 1);
+  $('zip').onclick = downloadZip;
+  $('wipe').onclick = async () => {
+    if (!have.size || !confirm(`¿Borrar las ${have.size} grabaciones de esta voz y este tipo de bingo? Si no las has descargado se pierden.`)) return;
+    for (const n of [...have.keys()]) await tx('readwrite', s => s.delete(key(n)));
+    have = new Map(); cur = 1; setStatus('Grabaciones borradas.'); render();
+  };
+  const change = async () => { if (recording) return; $('play').dataset.n = ''; await loadAll(); cur = 1; for (let i = 1; i <= total(); i++) if (!have.has(i)) { cur = i; break; } setStatus(''); render(); };
+  $('voice').onchange = change; $('mode').onchange = change;
+
+  (async () => {
+    try { db = await openDB(); } catch (e) { setStatus('Este navegador no deja guardar grabaciones (¿ventana privada?). Usa una ventana normal.', 'bad'); }
+    await change();
+  })();
+})();
+</script>
+</body>
+</html>

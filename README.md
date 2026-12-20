@@ -56,6 +56,17 @@ Los cartones se guardan en el navegador, pero puedes dejarlos también en el rep
 
 Ojo: si el repositorio es público, cualquiera puede ver los cartones. Quitar un cartón de la página no lo borra del archivo del repositorio; hay que actualizar el archivo.
 
+## Voces grabadas (para Smart TV sin voz)
+
+Si el navegador del TV no tiene voz integrada, puedes grabar las balotas con tu propia voz:
+
+1. En el celular o el computador abre `grabador.html` (hay un enlace «Graba tus propias voces» en el bingo).
+2. Elige la voz (mujer u hombre) y el tipo de bingo, y graba cada balota: pulsas **Grabar**, dices la frase (por ejemplo «Be, doce») y pulsas **Detener**. Pasa sola a la siguiente.
+3. Pulsa **Descargar grabaciones (.zip)** y súbelo al chat con Claude, que lo convierte a MP3, limpia silencios, iguala el volumen y lo agrega al repositorio en `voces/<f|m>/<75|90>/<número>.mp3`.
+4. En el bingo, «Fuente de la voz» queda en *Grabada si existe, si no la del navegador*: usa los MP3 y, si falta alguno, la voz del navegador. Con *Alternar* usa una balota con cada voz si grabaste las dos.
+
+Las grabaciones del navegador se guardan en ese dispositivo hasta que se descargan. Con grabar 75 balotas basta para el bingo de 75; el de 90 es un grupo aparte.
+
 ## Publicarlo en GitHub Pages
 
 1. Crea un repositorio nuevo en GitHub (por ejemplo `bingo`).
