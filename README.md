@@ -22,7 +22,7 @@ Página web que saca las balotas al azar, las anuncia en voz alta en español y 
 ## Registrar cartones con foto
 
 1. Presiona **📷 Tomar foto** (en el celular abre la cámara) o **🖼 Elegir fotos** (puedes escoger varias a la vez).
-2. Con el dedo o el mouse, encierra solo la cuadrícula de números del cartón. Si la foto está de lado, usa **↻ Girar**.
+2. Arrastra las **4 esquinas amarillas** hasta las esquinas de la cuadrícula de números del cartón (sin el título ni el número del cartón). Las líneas amarillas del interior deben quedar sobre las líneas del cartón; así la página corrige la inclinación de la foto. Si la foto está de lado, usa **↻ Girar**.
 3. Presiona **🔍 Leer cartón**. Aparece la cuadrícula con lo que leyó el sistema, junto a la foto.
 4. Revisa: las casillas **rojas** faltan o están mal (por ejemplo, un número fuera de su columna o repetido) y las **amarillas** tienen poca seguridad. Corrígelas escribiendo encima.
 5. Escribe el **número interno** del cartón y presiona **💾 Guardar cartón**. Con varias fotos, pasa solo a la siguiente.

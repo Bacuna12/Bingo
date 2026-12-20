@@ -236,7 +236,7 @@
     <div class="modal-head"><b id="phTitle">Registrar cartón por foto</b><button id="phClose">✕ Cerrar</button></div>
 
     <div id="phCrop">
-      <div class="hint">Con el dedo o el mouse, <b>encierra solo la cuadrícula de números</b> del cartón (sin el título ni el número del cartón). Funciona mejor con buena luz y la foto de frente.</div>
+      <div class="hint"><b>Arrastra las 4 esquinas amarillas</b> hasta las esquinas de la cuadrícula de números del cartón (sin el título ni el número del cartón). Las líneas amarillas deben quedar sobre las líneas del cartón. Con buena luz y la foto de frente funciona mejor.</div>
       <canvas id="phCanvas"></canvas>
       <div class="btns" style="margin-top:8px">
         <button id="phRotate">↻ Girar</button>
@@ -709,7 +709,7 @@
   }
 
   /* ---------- registro por foto (lectura OCR en el navegador) ---------- */
-  const ph = { queue: [], total: 0, idx: 0, img: null, rot: 0, src: document.createElement('canvas'), sel: null, drag: null, manual: false };
+  const ph = { queue: [], total: 0, idx: 0, img: null, rot: 0, src: document.createElement('canvas'), quad: null, drag: null, manual: false };
   let tessPromise = null, worker = null;
   const phStatus = t => { $('phStatus').textContent = t || ''; };
   const phStep = s => { $('phCrop').hidden = s !== 'crop'; $('phReview').hidden = s !== 'review'; };
@@ -729,10 +729,8 @@
     await loadTesseract();
     if (!worker) {
       phStatus('Preparando el lector (la primera vez descarga unos MB)…');
-      worker = await Tesseract.createWorker('eng', 1, {
-        logger: m => { if (m.status === 'recognizing text') phStatus(`Leyendo números… ${Math.round(m.progress * 100)}%`); }
-      });
-      await worker.setParameters({ tessedit_char_whitelist: '0123456789', tessedit_pageseg_mode: '11' });
+      worker = await Tesseract.createWorker('eng', 1);
+      await worker.setParameters({ tessedit_char_whitelist: '0123456789' });
     }
     return worker;
   };
@@ -744,7 +742,7 @@
     img.src = url;
   });
 
-  // Dibuja la foto (con giro) en el lienzo de trabajo
+  // Dibuja la foto (con giro) en el lienzo de trabajo y coloca las 4 esquinas iniciales
   const buildSrc = () => {
     const img = ph.img, r = ph.rot % 4;
     let w = img.naturalWidth, h = img.naturalHeight;
@@ -754,7 +752,8 @@
     c.width = swap ? h : w; c.height = swap ? w : h;
     const x = c.getContext('2d');
     x.save(); x.translate(c.width / 2, c.height / 2); x.rotate(r * Math.PI / 2); x.drawImage(img, -w / 2, -h / 2, w, h); x.restore();
-    ph.sel = null;
+    const W = c.width, H = c.height;
+    ph.quad = [[W * .12, H * .18], [W * .88, H * .18], [W * .88, H * .82], [W * .12, H * .82]];
     drawCrop();
   };
   const drawCrop = () => {
@@ -762,16 +761,21 @@
     cv.width = s.width; cv.height = s.height;
     const x = cv.getContext('2d');
     x.drawImage(s, 0, 0);
-    if (ph.sel) {
-      const { x: sx, y: sy, w, h } = ph.sel;
-      x.fillStyle = 'rgba(0,0,0,.55)';
-      x.fillRect(0, 0, cv.width, sy);
-      x.fillRect(0, sy + h, cv.width, cv.height - sy - h);
-      x.fillRect(0, sy, sx, h);
-      x.fillRect(sx + w, sy, cv.width - sx - w, h);
-      x.strokeStyle = '#fbbf24'; x.lineWidth = Math.max(3, cv.width / 250);
-      x.strokeRect(sx, sy, w, h);
-    }
+    const q = ph.quad; if (!q) return;
+    const lw = Math.max(2, cv.width / 450), R = Math.max(14, cv.width / 55);
+    const f = quadH(q), { rows, cols } = gridDims();
+    const seg = (a, b) => { x.beginPath(); x.moveTo(a[0], a[1]); x.lineTo(b[0], b[1]); x.stroke(); };
+    x.lineWidth = lw; x.strokeStyle = 'rgba(251,191,36,.6)';
+    for (let i = 1; i < rows; i++) seg(f(0, i / rows), f(1, i / rows));
+    for (let j = 1; j < cols; j++) seg(f(j / cols, 0), f(j / cols, 1));
+    x.lineWidth = lw * 1.8; x.strokeStyle = '#fbbf24';
+    x.beginPath(); x.moveTo(q[0][0], q[0][1]); for (let i = 1; i < 4; i++) x.lineTo(q[i][0], q[i][1]); x.closePath(); x.stroke();
+    q.forEach(p => {
+      x.beginPath(); x.arc(p[0], p[1], R, 0, 7);
+      x.fillStyle = 'rgba(251,191,36,.35)'; x.fill();
+      x.lineWidth = lw * 1.5; x.strokeStyle = '#fff'; x.stroke();
+      x.beginPath(); x.arc(p[0], p[1], Math.max(3, lw * 1.6), 0, 7); x.fillStyle = '#fbbf24'; x.fill();
+    });
   };
   const cvPoint = e => {
     const cv = $('phCanvas'), r = cv.getBoundingClientRect();
@@ -781,89 +785,193 @@
     };
   };
 
-  // Mejora de contraste en gris para que el OCR lea mejor
-  const enhance = (src, invert) => {
-    const c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
-    const x = c.getContext('2d'); x.drawImage(src, 0, 0);
-    const d = x.getImageData(0, 0, c.width, c.height), p = d.data, hist = new Array(256).fill(0);
-    for (let i = 0; i < p.length; i += 4) { const g = Math.round(.299 * p[i] + .587 * p[i + 1] + .114 * p[i + 2]); p[i] = g; hist[g]++; }
-    const n = c.width * c.height; let lo = 0, hi = 255, acc = 0;
-    for (let g = 0; g < 256; g++) { acc += hist[g]; if (acc >= n * .02) { lo = g; break; } }
-    acc = 0;
-    for (let g = 255; g >= 0; g--) { acc += hist[g]; if (acc >= n * .02) { hi = g; break; } }
-    const span = Math.max(1, hi - lo);
-    for (let i = 0; i < p.length; i += 4) {
-      let g = (p[i] - lo) * 255 / span; g = g < 0 ? 0 : g > 255 ? 255 : g;
-      if (invert) g = 255 - g;
-      p[i] = p[i + 1] = p[i + 2] = g;
+  // ==== motor de lectura (inicio) ====
+  let srcImg = null; // { w, h, rgba, gray } de la foto que se está leyendo
+  const gridDims = () => state.mode === 75 ? { rows: 5, cols: 5 } : { rows: 3, cols: 9 };
+
+  // Perspectiva: cuadrado unitario -> cuadrilátero (esquinas: arriba-izq, arriba-der, abajo-der, abajo-izq)
+  const quadH = q => {
+    const [[x0, y0], [x1, y1], [x2, y2], [x3, y3]] = q;
+    const dx1 = x1 - x2, dx2 = x3 - x2, dx3 = x0 - x1 + x2 - x3;
+    const dy1 = y1 - y2, dy2 = y3 - y2, dy3 = y0 - y1 + y2 - y3;
+    const det = dx1 * dy2 - dx2 * dy1;
+    let a, b, d, e, g = 0, h = 0;
+    if ((Math.abs(dx3) < 1e-9 && Math.abs(dy3) < 1e-9) || Math.abs(det) < 1e-9) {
+      a = x1 - x0; b = x3 - x0; d = y1 - y0; e = y3 - y0;
+    } else {
+      g = (dx3 * dy2 - dx2 * dy3) / det; h = (dx1 * dy3 - dx3 * dy1) / det;
+      a = x1 - x0 + g * x1; b = x3 - x0 + h * x3; d = y1 - y0 + g * y1; e = y3 - y0 + h * y3;
     }
-    x.putImageData(d, 0, 0);
-    return c;
+    return (u, v) => { const w = g * u + h * v + 1; return [(a * u + b * v + x0) / w, (d * u + e * v + y0) / w]; };
   };
 
-  const ocrTokens = async canvas => {
-    const w = await getWorker();
-    phStatus('Leyendo números…');
-    const { data } = await w.recognize(canvas);
-    let toks = [];
-    const push = (v, cx, cy, h, conf) => { if (v >= 1 && v <= state.mode) toks.push({ v, cx, cy, h, conf }); };
-    (data.words || []).forEach(wd => {
-      const t = (wd.text || '').replace(/\D/g, ''), b = wd.bbox;
-      if (!t || !b) return;
-      const h = b.y1 - b.y0, cy = (b.y0 + b.y1) / 2, wdt = b.x1 - b.x0;
-      if (t.length <= 2) push(+t, b.x0 + wdt / 2, cy, h, wd.confidence);
-      else if (t.length === 4) { push(+t.slice(0, 2), b.x0 + wdt * .25, cy, h, wd.confidence); push(+t.slice(2), b.x0 + wdt * .75, cy, h, wd.confidence); }
-    });
-    if (toks.length >= 4) {
-      const hs = toks.map(t => t.h).sort((a, b) => a - b), med = hs[Math.floor(hs.length / 2)];
-      toks = toks.filter(t => t.h >= med * .55 && t.h <= med * 1.8);
-    }
-    return toks;
+  const sampleGray = (x, y) => {
+    const { w, h, gray } = srcImg;
+    x = Math.max(0, Math.min(w - 1.001, x)); y = Math.max(0, Math.min(h - 1.001, y));
+    const x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0, i = y0 * w + x0;
+    return (gray[i] * (1 - fx) + gray[i + 1] * fx) * (1 - fy) + (gray[i + w] * (1 - fx) + gray[i + w + 1] * fx) * fy;
   };
 
-  const kmeans1D = (vals, k) => {
-    const mn = Math.min(...vals), mx = Math.max(...vals);
-    let cs = range(0, k - 1).map(i => mn + (mx - mn) * i / (k - 1));
-    for (let it = 0; it < 15; it++) {
-      const sum = Array(k).fill(0), cnt = Array(k).fill(0);
-      vals.forEach(v => { const b = nearestIdx(v, cs); sum[b] += v; cnt[b]++; });
-      cs = cs.map((c, i) => cnt[i] ? sum[i] / cnt[i] : c);
-    }
-    return cs;
-  };
-  const nearestIdx = (v, cs) => cs.reduce((b, c, i) => Math.abs(v - c) < Math.abs(v - cs[b]) ? i : b, 0);
-
-  // Coloca cada número leído en su casilla: columna según el valor, fila según la posición vertical
-  const layout75 = toks => {
-    const grid = Array.from({ length: 5 }, () => Array(5).fill(null));
-    if (toks.length) {
-      const cs = kmeans1D(toks.map(t => t.cy), 5);
-      for (let c = 0; c < 5; c++) {
-        const list = toks.filter(t => Math.min(4, Math.floor((t.v - 1) / 15)) === c).sort((a, b) => a.cy - b.cy);
-        const rows = c === 2 ? [0, 1, 3, 4] : [0, 1, 2, 3, 4];
-        if (list.length === rows.length) list.forEach((t, i) => { grid[rows[i]][c] = { v: t.v, conf: t.conf }; });
-        else list.forEach(t => {
-          let r = nearestIdx(t.cy, cs);
-          if (c === 2 && r === 2) r = t.cy < cs[2] ? 1 : 3;
-          const cur = grid[r][c];
-          if (!cur || t.conf > cur.conf) grid[r][c] = { v: t.v, conf: t.conf };
-        });
+  // Recorta una casilla (con un margen alrededor) ya "enderezada"
+  const cellPatch = (f, r, c, rows, cols) => {
+    const S = 180, m = .12, data = new Uint8Array(S * S);
+    for (let py = 0; py < S; py++) {
+      const v = (r - m + (1 + 2 * m) * (py + .5) / S) / rows;
+      for (let px = 0; px < S; px++) {
+        const u = (c - m + (1 + 2 * m) * (px + .5) / S) / cols;
+        const p = f(u, v);
+        data[py * S + px] = sampleGray(p[0], p[1]);
       }
     }
-    grid[2][2] = { v: 0, conf: 100 };
-    return grid;
+    return { data, S };
   };
-  const layout90 = toks => {
-    const grid = Array.from({ length: 3 }, () => Array(9).fill(null));
-    if (toks.length) {
-      const cs = kmeans1D(toks.map(t => t.cy), 3);
-      toks.forEach(t => {
-        const r = nearestIdx(t.cy, cs), c = t.v === 90 ? 8 : Math.floor(t.v / 10);
-        const cur = grid[r][c];
-        if (!cur || t.conf > cur.conf) grid[r][c] = { v: t.v, conf: t.conf };
-      });
+
+  const decOf = v => v === 90 ? 8 : Math.floor(v / 10);
+  const isValidFor = (v, c) => state.mode === 75 ? (v >= c * 15 + 1 && v <= c * 15 + 15) : (v >= 1 && v <= 90 && decOf(v) === c);
+
+  const otsu = (hist, total) => {
+    let sum = 0; for (let i = 0; i < 256; i++) sum += i * hist[i];
+    let sB = 0, wB = 0, best = -1, bt = 127;
+    for (let t = 0; t < 256; t++) {
+      wB += hist[t]; if (!wB) continue;
+      const wF = total - wB; if (!wF) break;
+      sB += t * hist[t];
+      const mB = sB / wB, mF = (sum - sB) / wF, v = wB * wF * (mB - mF) * (mB - mF);
+      if (v > best) { best = v; bt = t; }
     }
-    return grid;
+    return bt;
+  };
+
+  // Aísla el/los dígito(s) de una casilla: binariza, borra las líneas de la cuadrícula y se queda con las manchas centrales.
+  // Devuelve null si la casilla está vacía.
+  const segmentDigit = patch => {
+    const { data, S } = patch, n = S * S;
+    const hist = new Array(256).fill(0);
+    for (let i = 0; i < n; i++) hist[data[i]]++;
+    const pct = p => { let a = 0; for (let g = 0; g < 256; g++) { a += hist[g]; if (a >= n * p) return g; } return 255; };
+    if (pct(.98) - pct(.02) < 40) return null;
+    const t = otsu(hist, n);
+    let dark = 0; for (let g = 0; g <= t; g++) dark += hist[g];
+    const inkDark = dark <= n - dark;
+    const mask = new Uint8Array(n);
+    for (let i = 0; i < n; i++) mask[i] = (inkDark ? data[i] <= t : data[i] > t) ? 1 : 0;
+
+    const lim = S * .5;
+    for (let y = 0; y < S; y++) {
+      let x = 0;
+      while (x < S) {
+        if (!mask[y * S + x]) { x++; continue; }
+        let e = x; while (e < S && mask[y * S + e]) e++;
+        if (e - x > lim) for (let k = x; k < e; k++) mask[y * S + k] = 0;
+        x = e;
+      }
+    }
+    for (let x = 0; x < S; x++) {
+      let y = 0;
+      while (y < S) {
+        if (!mask[y * S + x]) { y++; continue; }
+        let e = y; while (e < S && mask[e * S + x]) e++;
+        if (e - y > lim) for (let k = y; k < e; k++) mask[k * S + x] = 0;
+        y = e;
+      }
+    }
+
+    const lab = new Int32Array(n), comps = [], stack = [];
+    for (let i = 0; i < n; i++) {
+      if (!mask[i] || lab[i]) continue;
+      const id = comps.length + 1;
+      let x0 = S, y0 = S, x1 = 0, y1 = 0, area = 0, sx = 0, sy = 0;
+      stack.push(i); lab[i] = id;
+      while (stack.length) {
+        const p = stack.pop(), px = p % S, py = (p - px) / S;
+        area++; sx += px; sy += py;
+        if (px < x0) x0 = px; if (px > x1) x1 = px; if (py < y0) y0 = py; if (py > y1) y1 = py;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const nx = px + dx, ny = py + dy;
+          if (nx < 0 || ny < 0 || nx >= S || ny >= S) continue;
+          const q = ny * S + nx;
+          if (mask[q] && !lab[q]) { lab[q] = id; stack.push(q); }
+        }
+      }
+      comps.push({ id, x0, y0, x1, y1, area, cx: sx / area, cy: sy / area });
+    }
+    const lo = S * .12, hi = S * .88;
+    let keep = comps.filter(c => {
+      const w = c.x1 - c.x0 + 1, h = c.y1 - c.y0 + 1;
+      return c.area >= 25 && w < S * .8 && h < S * .8 && h >= S * .16 && h / w <= 9 &&
+        c.cx > lo && c.cx < hi && c.cy > lo && c.cy < hi;
+    });
+    if (!keep.length) return null;
+    const maxH = Math.max(...keep.map(c => c.y1 - c.y0 + 1));
+    keep = keep.filter(c => (c.y1 - c.y0 + 1) >= maxH * .5);
+    const bx0 = Math.min(...keep.map(c => c.x0)), bx1 = Math.max(...keep.map(c => c.x1));
+    const by0 = Math.min(...keep.map(c => c.y0)), by1 = Math.max(...keep.map(c => c.y1));
+    keep.sort((a, b) => a.x0 - b.x0);
+    return { S, lab, keepIds: new Set(keep.map(c => c.id)), parts: keep, bx0, by0, bw: bx1 - bx0 + 1, bh: by1 - by0 + 1, ncomp: keep.length };
+  };
+  // ==== motor de lectura (fin) ====
+
+  /* --- lectura con Tesseract, casilla por casilla --- */
+  const ocrText = async (canvas, psm) => {
+    const w = await getWorker();
+    await w.setParameters({ tessedit_pageseg_mode: psm, tessedit_char_whitelist: '0123456789', classify_bln_numeric_mode: '1' });
+    const { data } = await w.recognize(canvas);
+    return (data.text || '').replace(/\D/g, '');
+  };
+  // Imagen limpia (tinta negra sobre blanco) de las manchas indicadas, a una altura dada y con margen
+  const inkCanvas = (seg, ids, th) => {
+    const { S, lab } = seg, parts = seg.parts.filter(p => ids.has(p.id));
+    const x0 = Math.min(...parts.map(p => p.x0)), x1 = Math.max(...parts.map(p => p.x1));
+    const y0 = Math.min(...parts.map(p => p.y0)), y1 = Math.max(...parts.map(p => p.y1));
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+    const small = document.createElement('canvas'); small.width = bw; small.height = bh;
+    const sx = small.getContext('2d'), im = sx.createImageData(bw, bh);
+    for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+      const v = ids.has(lab[(y0 + y) * S + x0 + x]) ? 0 : 255, k = (y * bw + x) * 4;
+      im.data[k] = im.data[k + 1] = im.data[k + 2] = v; im.data[k + 3] = 255;
+    }
+    sx.putImageData(im, 0, 0);
+    const w2 = Math.max(1, Math.round(bw * th / bh)), pad = Math.round(th * .6);
+    const out = document.createElement('canvas'); out.width = w2 + 2 * pad; out.height = th + 2 * pad;
+    const ox = out.getContext('2d');
+    ox.fillStyle = '#fff'; ox.fillRect(0, 0, out.width, out.height);
+    ox.imageSmoothingEnabled = true; ox.imageSmoothingQuality = 'high';
+    ox.drawImage(small, 0, 0, bw, bh, pad, pad, w2, th);
+    return out;
+  };
+
+  // Lee una casilla: varias lecturas, solo valen números que correspondan a la columna; gana el más votado
+  const readCell = async (seg, c) => {
+    const n = seg.ncomp, ambig = state.mode === 75 && c === 0, votes = {};
+    const all = seg.keepIds;
+    const score = () => {
+      const sc = { ...votes };
+      Object.keys(sc).forEach(k => {
+        if (ambig && n >= 2 && +k >= 10) sc[k] += .75;
+        if (ambig && n === 1 && +k < 10) sc[k] += .75;
+      });
+      return sc;
+    };
+    const add = (t, w) => { if (!t) return; const v = parseInt(t, 10); if (isValidFor(v, c)) votes[v] = (votes[v] || 0) + w; };
+    const verdict = () => {
+      const sc = score(), order = Object.keys(sc).sort((a, b) => sc[b] - sc[a]);
+      if (!order.length) return null;
+      const best = order[0], second = order[1] ? sc[order[1]] : 0;
+      const sure = sc[best] >= 2 && sc[best] - second >= 1.5 && !(ambig && best.length !== (n >= 2 ? 2 : 1));
+      return { v: +best, sure };
+    };
+    const digits = async th => {
+      let ds = '';
+      for (const p of seg.parts) ds += (await ocrText(inkCanvas(seg, new Set([p.id]), th), '10')).slice(0, 1);
+      return ds;
+    };
+    const steps = [['f', '8', 72], ['f', '7', 72], ['d', 0, 80], ['f', '8', 48], ['f', '13', 100], ['d', 0, 56], ['f', '8', 110], ['f', '7', 56]];
+    for (const [k, psm, th] of steps) {
+      if (k === 'f') add(await ocrText(inkCanvas(seg, all, th), psm), 1);
+      else if (seg.parts.length >= 1 && seg.parts.length <= 3) add(await digits(th), 1.5);
+      const vd = verdict(); if (vd && vd.sure) return vd;
+    }
+    return verdict();
   };
 
   /* --- editor de la cuadrícula --- */
@@ -953,24 +1061,33 @@
   };
 
   const readCard = async () => {
-    const sel = ph.sel || { x: 0, y: 0, w: ph.src.width, h: ph.src.height };
-    const scale = Math.max(.5, Math.min(3, 1500 / sel.w));
-    const wc = document.createElement('canvas');
-    wc.width = Math.round(sel.w * scale); wc.height = Math.round(sel.h * scale);
-    const x = wc.getContext('2d'); x.imageSmoothingQuality = 'high';
-    x.drawImage(ph.src, sel.x, sel.y, sel.w, sel.h, 0, 0, wc.width, wc.height);
-    const thumb = wc.toDataURL('image/jpeg', .7);
+    const s = ph.src, { rows, cols } = gridDims();
     $('phRead').disabled = true;
+    // miniatura de la zona marcada
+    const xs = ph.quad.map(p => p[0]), ys = ph.quad.map(p => p[1]);
+    const tx = Math.max(0, Math.min(...xs)), ty = Math.max(0, Math.min(...ys));
+    const tw = Math.min(s.width, Math.max(...xs)) - tx, th = Math.min(s.height, Math.max(...ys)) - ty;
+    const tc = document.createElement('canvas'), ts = Math.min(1, 420 / Math.max(1, tw));
+    tc.width = Math.max(1, Math.round(tw * ts)); tc.height = Math.max(1, Math.round(th * ts));
+    tc.getContext('2d').drawImage(s, tx, ty, tw, th, 0, 0, tc.width, tc.height);
+    const thumb = tc.toDataURL('image/jpeg', .7);
     try {
-      let toks = await ocrTokens(enhance(wc, false));
-      const target = state.mode === 75 ? 24 : 15;
-      if (new Set(toks.map(t => t.v)).size < target * .8) {
-        phStatus('Probando otra forma de lectura…');
-        const t2 = await ocrTokens(enhance(wc, true));
-        if (t2.length > toks.length) toks = t2;
+      const W = s.width, H = s.height, d = s.getContext('2d').getImageData(0, 0, W, H).data, gray = new Uint8Array(W * H);
+      for (let i = 0, j = 0; i < gray.length; i++, j += 4) gray[i] = (d[j] * 77 + d[j + 1] * 150 + d[j + 2] * 29) >> 8;
+      srcImg = { w: W, h: H, gray };
+      await getWorker();
+      const f = quadH(ph.quad), grid = Array.from({ length: rows }, () => Array(cols).fill(null));
+      const target = state.mode === 75 ? 24 : 15, total = rows * cols - (state.mode === 75 ? 1 : 0);
+      let done = 0, found = 0;
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+        if (state.mode === 75 && r === 2 && c === 2) continue;
+        phStatus(`Leyendo casilla ${++done} de ${total}…`);
+        const seg = segmentDigit(cellPatch(f, r, c, rows, cols));
+        if (!seg) continue;
+        const rd = await readCell(seg, c);
+        if (rd) { grid[r][c] = { v: rd.v, conf: rd.sure ? 100 : 50 }; found++; }
       }
-      const grid = state.mode === 75 ? layout75(toks) : layout90(toks);
-      const found = grid.flat().filter(e => e && e.v).length;
+      if (state.mode === 75) grid[2][2] = { v: 0, conf: 100 };
       showReview(grid, `Leí <b>${found}</b> de ${target} números. <b>Revisa con la foto:</b> las casillas en rojo faltan o están mal y las amarillas tienen poca seguridad.`, thumb);
     } catch (e) {
       showReview(null, `<span class="bad">No pude leer la foto automáticamente (${esc(e.message || e)}).</span> Escribe los números mirando la foto.`, thumb);
@@ -995,14 +1112,23 @@
   };
 
   const pcv = $('phCanvas');
-  pcv.onpointerdown = e => { pcv.setPointerCapture(e.pointerId); ph.drag = cvPoint(e); ph.sel = null; };
-  pcv.onpointermove = e => {
-    if (!ph.drag) return;
+  const moveHandle = e => {
+    if (ph.drag === null || !ph.quad) return;
     const p = cvPoint(e);
-    ph.sel = { x: Math.min(ph.drag.x, p.x), y: Math.min(ph.drag.y, p.y), w: Math.abs(p.x - ph.drag.x), h: Math.abs(p.y - ph.drag.y) };
+    ph.quad[ph.drag] = [p.x, p.y];
     drawCrop();
   };
-  pcv.onpointerup = () => { ph.drag = null; if (ph.sel && (ph.sel.w < 40 || ph.sel.h < 40)) { ph.sel = null; drawCrop(); } };
+  pcv.onpointerdown = e => {
+    if (!ph.quad) return;
+    pcv.setPointerCapture(e.pointerId);
+    const p = cvPoint(e);
+    let b = 0, bd = Infinity;
+    ph.quad.forEach((v, i) => { const dd = (v[0] - p.x) ** 2 + (v[1] - p.y) ** 2; if (dd < bd) { bd = dd; b = i; } });
+    ph.drag = b;
+    moveHandle(e);
+  };
+  pcv.onpointermove = moveHandle;
+  pcv.onpointerup = pcv.onpointercancel = () => { ph.drag = null; };
 
   $('photoBtn').onclick = () => $('photoInput').click();
   $('galleryBtn').onclick = () => $('galleryInput').click();
