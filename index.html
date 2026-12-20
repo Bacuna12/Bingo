@@ -169,6 +169,7 @@
       <label>Anunciar con voz <input type="checkbox" id="speak" checked></label>
       <label>Decir también los dígitos (ej. «seis, cinco») <input type="checkbox" id="digits" checked></label>
       <div class="btns"><button id="testVoice">🔈 Probar voz</button></div>
+      <div id="voiceInfo" class="hint" style="margin:0"></div>
     </div>
 
     <div class="last" id="last"></div>
@@ -329,6 +330,7 @@
     try { const p = JSON.parse(localStorage.getItem(PREFS)) || {}; if (p.voiceSel && [...sel.options].some(o => o.value === String(p.voiceSel)) && prev === 'auto') sel.value = p.voiceSel; } catch (e) {}
   };
   if (window.speechSynthesis) { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; }
+  else setTimeout(() => voiceInfo('<span class="bad">🔇 Este navegador no tiene voz integrada.</span> Se oirá un tono por cada balota. Para tener voz, duplica la pantalla de un celular o computador en el TV.'), 0);
 
   const pickVoice = g => {
     const sel = $('voiceSel').value;
@@ -340,15 +342,41 @@
     return { v: voices[0] || null, pitch: g === 'f' ? 1.3 : 0.65 };
   };
 
+  const voiceInfo = html => { $('voiceInfo').innerHTML = html; };
+  // Tono corto para que, si el navegador no puede hablar (por ejemplo en algunos TV), igual se oiga que salió una balota
+  const chime = () => {
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      const ac = chime.ac || (chime.ac = new AC());
+      if (ac.state === 'suspended') ac.resume();
+      const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+      o.type = 'sine'; o.frequency.value = 880;
+      g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(.3, t + .03); g.gain.exponentialRampToValueAtTime(.0001, t + .6);
+      o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + .65);
+    } catch (e) {}
+  };
+  let speechOK = false;
+  const noVoice = why => {
+    voiceInfo(`<span class="bad">🔇 ${why}</span> Este navegador no puede decir las balotas en voz alta; se oirá un tono y verás el número grande en pantalla. Para tener voz: duplica la pantalla de un celular o computador en el TV (el audio sale por el TV) o conéctalo por HDMI.`);
+    chime();
+  };
   const speak = (text, g) => {
-    if (!$('speak').checked || !window.speechSynthesis) return;
-    speechSynthesis.cancel();
-    const { v, pitch } = pickVoice(g || 'f');
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = v ? v.lang : 'es-CO';
-    if (v) u.voice = v;
-    u.pitch = pitch; u.rate = 0.9;
-    speechSynthesis.speak(u);
+    if (!$('speak').checked) return;
+    if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') { noVoice('Sin voz integrada.'); return; }
+    try {
+      speechSynthesis.cancel();
+      const { v, pitch } = pickVoice(g || 'f');
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = v ? v.lang : 'es-CO';
+      if (v) u.voice = v;
+      u.pitch = pitch; u.rate = 0.9;
+      let started = false;
+      u.onstart = () => { started = true; speechOK = true; voiceInfo('<span class="ok">🔊 La voz funciona en este navegador.</span>'); };
+      u.onerror = () => { if (!started && !speechOK) noVoice('El navegador no pudo reproducir la voz.'); };
+      speechSynthesis.speak(u);
+      setTimeout(() => { if (!started && !speechOK) noVoice('El navegador no reprodujo la voz.'); }, 3500);
+    } catch (e) { console.error('voz:', e); noVoice('Error al usar la voz del navegador.'); }
   };
   const nextGender = () => {
     const g = $('gender').value;

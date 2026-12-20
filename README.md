@@ -68,4 +68,5 @@ Ojo: si el repositorio es público, cualquiera puede ver los cartones. Quitar un
 
 - Usa **Chrome** o **Edge** para que la voz en español suene mejor. En «Voz específica» puedes elegir otra voz del dispositivo.
 - En el celular, toca la pantalla una vez antes de empezar para que el navegador permita el audio.
+- **Smart TV (Hisense VIDAA, etc.):** muchos navegadores de TV reproducen sonido pero no traen voz de síntesis, así que no pueden decir las balotas. La página lo detecta, lo avisa debajo de «Probar voz» y emite un tono por cada balota; el número se ve grande en pantalla. Para tener voz, duplica en el TV la pantalla de un celular o computador (Smart View, AirPlay, Chromecast) o conéctalo por HDMI.
 - Los cartones quedan guardados solo en el navegador donde se registraron. Usa «Descargar copia» para llevarlos a otro equipo.
