@@ -36,6 +36,15 @@
   .ball .num { font-size: 6rem; font-weight: 900; line-height: 1; color: #fff; text-shadow: 0 3px 8px rgba(0,0,0,.5); }
   .ball.N .letter, .ball.N .num { color: #1e293b; text-shadow: none; }
   .ball.empty .num { font-size: 3rem; }
+  .ball .tag { display: flex; flex-direction: column; align-items: center; }
+  /* Balota con foto: la foto llena la balota y el número va en una insignia abajo */
+  .ball.photo { position: relative; overflow: hidden; background: var(--ballcolor, #475569); }
+  .ball.photo::before { content: ''; position: absolute; inset: 8px; border-radius: 50%; background: #1e293b url(foto-balota.jpg) center / cover no-repeat; box-shadow: inset 0 0 16px rgba(0,0,0,.45); }
+  .ball.photo::after { content: ''; position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(circle at 30% 22%, rgba(255,255,255,.5) 0, rgba(255,255,255,0) 30%); pointer-events: none; }
+  .ball.photo .tag { position: absolute; z-index: 2; left: 50%; bottom: 3%; transform: translateX(-50%); flex-direction: row; align-items: center; gap: 7px; padding: 0 16px 2px; border-radius: 999px; background: var(--ballcolor, #475569); border: 4px solid #fff; box-shadow: 0 4px 12px rgba(0,0,0,.45); white-space: nowrap; }
+  .ball.photo .letter { font-size: 1.6rem; text-shadow: none; }
+  .ball.photo .num { font-size: 2.7rem; text-shadow: none; }
+  .ball.photo.empty .num { font-size: 2.1rem; }
   .words { min-height: 28px; font-size: 1.15rem; color: var(--muted); margin-bottom: 10px; }
   .count { font-size: .95rem; color: var(--muted); margin-bottom: 10px; }
   .count b { color: var(--text); }
@@ -143,7 +152,7 @@
       <div class="btns"><button id="resumeKeep">Continuar este juego</button><button id="resumeNew" class="primary">Empezar juego nuevo</button></div>
     </div>
     <div id="winBanner" class="win-banner" hidden></div>
-    <div id="ball" class="ball empty"><span class="letter"></span><span class="num">?</span></div>
+    <div id="ball" class="ball empty"><div class="tag"><span class="letter"></span><span class="num">?</span></div></div>
     <div id="words" class="words">Presiona «Sacar balota» para empezar</div>
     <div class="count">Han salido <b id="drawnCount">0</b> de <b id="total">75</b> · quedan <b id="left">75</b></div>
 
@@ -186,6 +195,7 @@
         <select id="voiceSel"><option value="auto">Automática</option></select>
       </label>
       <label>Anunciar con voz <input type="checkbox" id="speak" checked></label>
+      <label>Mostrar la foto en la balota <input type="checkbox" id="photoOn" checked></label>
       <label>Decir también los dígitos (ej. «seis, cinco») <input type="checkbox" id="digits" checked></label>
       <div class="btns"><button id="testVoice">🔈 Probar voz</button></div>
       <div id="voiceInfo" class="hint" style="margin:0"></div>
@@ -331,7 +341,7 @@
   /* ---------- almacenamiento ---------- */
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) {} };
   const saveCards = () => { try { localStorage.setItem(CARDS, JSON.stringify(cards)); } catch (e) {} };
-  const PREF_IDS = ['secs', 'gender', 'speak', 'digits', 'pattern', 'alertWin', 'voiceSel', 'voiceSrc'];
+  const PREF_IDS = ['secs', 'gender', 'speak', 'digits', 'pattern', 'alertWin', 'voiceSel', 'voiceSrc', 'photoOn'];
   const savePrefs = () => {
     const p = {};
     PREF_IDS.forEach(id => { const el = $(id); p[id] = el.type === 'checkbox' ? el.checked : el.value; });
@@ -499,6 +509,7 @@
     return c;
   };
 
+  const photoCls = () => $('photoOn').checked ? ' photo' : '';
   const render = animate => {
     $('mode').value = state.mode;
     $('total').textContent = total();
@@ -515,13 +526,13 @@
     const ball = $('ball'), last = state.drawn[state.drawn.length - 1];
     if (last) {
       const L = letterOf(last);
-      ball.className = 'ball ' + L + (animate ? ' pop' : '');
+      ball.className = 'ball ' + L + (animate ? ' pop' : '') + photoCls();
       ball.style.setProperty('--ballcolor', COLORS[L]);
       ball.querySelector('.letter').textContent = showLetter(last);
       ball.querySelector('.num').textContent = last;
       $('words').textContent = (showLetter(last) ? showLetter(last) + ' · ' : '') + palabras(last);
     } else {
-      ball.className = 'ball empty';
+      ball.className = 'ball empty' + photoCls();
       ball.style.setProperty('--ballcolor', '#475569');
       ball.querySelector('.letter').textContent = '';
       ball.querySelector('.num').textContent = '?';
@@ -1284,6 +1295,7 @@
   $('pattern').onchange = () => { $('verdict').innerHTML = ''; $('near').innerHTML = ''; checkWinners(); };
   $('alertWin').onchange = checkWinners;
   PREF_IDS.forEach(id => $(id).addEventListener('change', savePrefs));
+  $('photoOn').addEventListener('change', () => render());
 
   document.addEventListener('keydown', e => {
     if (['TEXTAREA', 'SELECT', 'INPUT'].includes(document.activeElement.tagName)) return;
