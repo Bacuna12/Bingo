@@ -112,6 +112,10 @@
   .near { margin-top: 12px; font-size: .92rem; }
   .near div { padding: 6px 0; border-bottom: 1px solid var(--panel2); }
 
+  .rightcol { display: grid; gap: 16px; min-width: 0; align-content: start; }
+  .tomb { padding: 8px; }
+  #tomb { display: block; width: 100%; height: auto; aspect-ratio: 900 / 520; border-radius: 10px; background: radial-gradient(120% 120% at 30% 20%, #17233f 0%, #0b1220 70%); }
+  body.tomb-on .stage #ball { display: none; }
   /* Ventana de confirmación propia (los navegadores de TV a veces no muestran las del navegador) */
   #askModal { z-index: 90; align-items: center; }
   #askModal .modal-box { width: min(460px, 100%); text-align: center; }
@@ -195,6 +199,7 @@
         <select id="voiceSel"><option value="auto">Automática</option></select>
       </label>
       <label>Anunciar con voz <input type="checkbox" id="speak" checked></label>
+      <label>Animación de tómbola <input type="checkbox" id="tombOn" checked></label>
       <label>Mostrar la foto en la balota <input type="checkbox" id="photoOn" checked></label>
       <label>Decir también los dígitos (ej. «seis, cinco») <input type="checkbox" id="digits" checked></label>
       <div class="btns"><button id="testVoice">🔈 Probar voz</button></div>
@@ -205,12 +210,17 @@
     <div class="last" id="last"></div>
   </section>
 
-  <section class="panel">
-    <h3 class="sub">Tablero (las balotas que han salido se iluminan)</h3>
-    <div id="board" class="board"></div>
-    <h3 class="sub" style="margin-top:18px">Orden de salida</h3>
-    <div class="last" id="order" style="justify-content:flex-start"></div>
-  </section>
+  <div class="rightcol">
+    <section class="panel tomb" id="tombPanel" hidden>
+      <canvas id="tomb" width="900" height="520" aria-label="Tómbola de bingo animada"></canvas>
+    </section>
+    <section class="panel">
+      <h3 class="sub">Tablero (las balotas que han salido se iluminan)</h3>
+      <div id="board" class="board"></div>
+      <h3 class="sub" style="margin-top:18px">Orden de salida</h3>
+      <div class="last" id="order" style="justify-content:flex-start"></div>
+    </section>
+  </div>
 </main>
 
 <div class="cards-grid">
@@ -341,7 +351,7 @@
   /* ---------- almacenamiento ---------- */
   const save = () => { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) {} };
   const saveCards = () => { try { localStorage.setItem(CARDS, JSON.stringify(cards)); } catch (e) {} };
-  const PREF_IDS = ['secs', 'gender', 'speak', 'digits', 'pattern', 'alertWin', 'voiceSel', 'voiceSrc', 'photoOn'];
+  const PREF_IDS = ['secs', 'gender', 'speak', 'digits', 'pattern', 'alertWin', 'voiceSel', 'voiceSrc', 'photoOn', 'tombOn'];
   const savePrefs = () => {
     const p = {};
     PREF_IDS.forEach(id => { const el = $(id); p[id] = el.type === 'checkbox' ? el.checked : el.value; });
@@ -550,18 +560,21 @@
     $('repeat').disabled = !state.drawn.length;
     if (finished) { stopAuto(); $('words').textContent = '¡Ya salieron todas las balotas!'; }
     checkWinners();
+    Tomb.sync();
   };
 
   /* ---------- sorteo ---------- */
+  const commit = n => { state.drawn.push(n); save(); render(true); announce(n, nextGender()); };
   const draw = () => {
     $('resumeBanner').hidden = true;
+    if (Tomb.busy()) return;
     const left = [];
     for (let i = 1; i <= total(); i++) if (!state.drawn.includes(i)) left.push(i);
     if (!left.length) return;
     const buf = new Uint32Array(1); crypto.getRandomValues(buf);
     const n = left[buf[0] % left.length];
-    state.drawn.push(n); save(); render(true);
-    announce(n, nextGender());
+    if (Tomb.enabled()) { $('draw').disabled = true; $('undo').disabled = true; Tomb.start(n, () => commit(n)); }
+    else commit(n);
   };
   const startAuto = () => {
     if (timer) return;
@@ -582,6 +595,7 @@
   };
   const newGame = mode => {
     stopAuto();
+    Tomb.abort();
     if (window.speechSynthesis) speechSynthesis.cancel();
     state = { mode: mode || state.mode, drawn: [] };
     $('resumeBanner').hidden = true;
@@ -657,7 +671,7 @@
     if (Array.isArray(data)) {
       data.forEach(o => {
         if (Array.isArray(o)) pushCard(o[0], o.slice(1));
-        else if (o && typeof o === 'object') pushCard(o.id ?? o.numero ?? o['número'] ?? o.carton ?? o['cartón'], o.numeros ?? o['números'] ?? o.nums ?? o.numbers ?? o.valores);
+        else if (o && typeof o === 'object') pushCard(firstDef(o.id, o.numero, o['número'], o.carton, o['cartón']), firstDef(o.numeros, o['números'], o.nums, o.numbers, o.valores));
       });
     } else if (data && typeof data === 'object') {
       Object.entries(data).forEach(([k, v]) => pushCard(k, v));
@@ -1271,12 +1285,257 @@
     }
   });
 
+  /* ---------- tómbola animada (canvas) ---------- */
+  const firstDef = function () { for (let i = 0; i < arguments.length; i++) if (arguments[i] != null) return arguments[i]; };
+  const Tomb = (() => {
+    const cv = $('tomb'), ctx = cv.getContext('2d');
+    const W = 900, H = 520, CX = 268, CY = 262, R = 200, HOLE_A = .92;
+    const HOLE = { x: CX + R * Math.cos(HOLE_A), y: CY + R * Math.sin(HOLE_A) };
+    const REVEAL = { x: 705, y: 220, r: 104 };
+    const REDUCE = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const K = REDUCE ? .4 : 1;
+    const FONT = 'system-ui, "Segoe UI", Roboto, Arial, sans-serif';
+    let BR = 15, total = 0, balls = [], parts = [], history = [], current = null, picked = null;
+    let phase = 'idle', phaseT = 0, mixing = false, crank = 0, onReveal = null, low = false, perfN = 0, perfSum = 0, running = false;
+    const api = { onIdle: null };
+    const photo = new Image(); let photoOK = false;
+    photo.onload = () => { photoOK = true; }; photo.src = 'foto-balota.jpg';
+
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const rnd = (a, b) => a + Math.random() * (b - a);
+    const easeInOut = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    const easeOutBack = t => { const c1 = 1.9, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); };
+    const shade = (hex, p) => { const n = parseInt(hex.slice(1), 16), f = v => clamp(Math.round(v * (1 + p)), 0, 255); return 'rgb(' + f(n >> 16) + ',' + f((n >> 8) & 255) + ',' + f(n & 255) + ')'; };
+    const rrect = (x, y, w, h, r) => { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); };
+    const colOf = n => COLORS[letterOf(n)];
+
+    const fit = () => {
+      const dpr = low ? 1 : Math.min(1.5, window.devicePixelRatio || 1);
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+
+    // camino del tubo (Catmull-Rom, longitud casi uniforme)
+    const tubePts = [HOLE, { x: 430, y: 452 }, { x: 540, y: 462 }, { x: 618, y: 420 }, { x: 676, y: 340 }, { x: REVEAL.x, y: REVEAL.y + 40 }];
+    const path = (() => {
+      const P = [tubePts[0]].concat(tubePts, [tubePts[tubePts.length - 1]]), out = [];
+      for (let i = 1; i < P.length - 2; i++) for (let s = 0; s < 40; s++) {
+        const t = s / 40, t2 = t * t, t3 = t2 * t;
+        const f = (a, b, c, d) => .5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
+        out.push({ x: f(P[i - 1].x, P[i].x, P[i + 1].x, P[i + 2].x), y: f(P[i - 1].y, P[i].y, P[i + 1].y, P[i + 2].y) });
+      }
+      out.push(tubePts[tubePts.length - 1]);
+      const len = [0]; for (let i = 1; i < out.length; i++) len.push(len[i - 1] + Math.hypot(out[i].x - out[i - 1].x, out[i].y - out[i - 1].y));
+      return { pts: out, len: len, total: len[len.length - 1] };
+    })();
+    const pathAt = u => {
+      const d = clamp(u, 0, 1) * path.total; let i = 1;
+      while (i < path.len.length - 1 && path.len[i] < d) i++;
+      const a = path.pts[i - 1], b = path.pts[i], k = (d - path.len[i - 1]) / Math.max(1e-6, path.len[i] - path.len[i - 1]);
+      return { x: lerp(a.x, b.x, k), y: lerp(a.y, b.y, k) };
+    };
+
+    const spawn = (n, top) => {
+      if (top) return { n: n, x: CX + rnd(-60, 60), y: CY - R + BR + 8, vx: rnd(-1, 1), vy: 0, ghost: false };
+      const a = rnd(0, 6.283), r = Math.sqrt(Math.random()) * (R - BR - 6);
+      return { n: n, x: CX + Math.cos(a) * r, y: CY + Math.sin(a) * r * .8 + 40, vx: rnd(-2, 2), vy: rnd(-2, 2), ghost: false };
+    };
+
+    // Deja la tómbola igual que el juego guardado (balotas que quedan, la última salida y las anteriores)
+    const sync = () => {
+      if (phase !== 'idle') return;
+      if (state.mode !== total) { total = state.mode; BR = total === 90 ? 13 : 15; balls = []; }
+      const drawn = {}; state.drawn.forEach(n => { drawn[n] = true; });
+      balls = balls.filter(b => !drawn[b.n] && b.n <= total);
+      const have = {}; balls.forEach(b => { have[b.n] = true; });
+      const fresh = balls.length === 0;
+      for (let n = 1; n <= total; n++) if (!drawn[n] && !have[n]) balls.push(spawn(n, !fresh));
+      current = state.drawn.length ? state.drawn[state.drawn.length - 1] : null;
+      history = state.drawn.slice(0, -1).slice(-9).reverse().map(n => ({ n: n, born: -1e9 }));
+      parts = [];
+    };
+    const abort = () => { phase = 'idle'; picked = null; mixing = false; onReveal = null; };
+
+    const step = dt => {
+      const g = mixing ? .1 : .3;
+      for (let i = 0; i < balls.length; i++) {
+        const b = balls[i]; if (b.ghost) continue;
+        b.vy += g;
+        if (mixing) {
+          const dx = b.x - CX, dy = b.y - CY, d = Math.hypot(dx, dy) || 1;
+          b.vx += (-dy / d) * .5; b.vy += (dx / d) * .5;
+          if (dy > R * .2 && Math.random() < .09) { b.vy -= rnd(5, 10); b.vx += rnd(-2, 2); }
+        }
+        b.x += b.vx; b.y += b.vy; b.vx *= .995; b.vy *= .995;
+        const dx = b.x - CX, dy = b.y - CY, d = Math.hypot(dx, dy), lim = R - BR;
+        if (d > lim) {
+          const nx = dx / d, ny = dy / d; b.x = CX + nx * lim; b.y = CY + ny * lim;
+          const vn = b.vx * nx + b.vy * ny;
+          if (vn > 0) { b.vx -= 1.55 * vn * nx; b.vy -= 1.55 * vn * ny; b.vx *= .98; b.vy *= .98; }
+        }
+      }
+      const iters = low ? 1 : 2, m = BR * 2;
+      for (let it = 0; it < iters; it++) for (let i = 0; i < balls.length; i++) {
+        const a = balls[i]; if (a.ghost) continue;
+        for (let j = i + 1; j < balls.length; j++) {
+          const c = balls[j]; if (c.ghost) continue;
+          const dx = c.x - a.x, dy = c.y - a.y, dd = dx * dx + dy * dy;
+          if (dd < m * m && dd > .0001) {
+            const d = Math.sqrt(dd), nx = dx / d, ny = dy / d, ov = (m - d) / 2;
+            a.x -= nx * ov; a.y -= ny * ov; c.x += nx * ov; c.y += ny * ov;
+            const rv = (c.vx - a.vx) * nx + (c.vy - a.vy) * ny;
+            if (rv < 0) { const imp = -(1 + .6) * rv / 2; a.vx -= imp * nx; a.vy -= imp * ny; c.vx += imp * nx; c.vy += imp * ny; }
+          }
+        }
+      }
+      crank += mixing ? .32 : .02;
+      for (let i = 0; i < parts.length; i++) { const p = parts[i]; p.x += p.vx; p.y += p.vy; p.vy += .12; p.life -= dt; }
+      parts = parts.filter(p => p.life > 0);
+    };
+
+    const start = (n, cb) => {
+      if (phase !== 'idle') return false;
+      sync();
+      const b = balls.find(x => x.n === n);
+      if (!b) { cb(); return false; }
+      if (current) { history.unshift({ n: current, born: performance.now() }); history = history.slice(0, 9); }
+      current = null; picked = b; onReveal = cb; phase = 'mix'; phaseT = 0; mixing = true;
+      return true;
+    };
+
+    const advance = dt => {
+      if (phase === 'idle') return;
+      phaseT += dt;
+      if (phase === 'mix' && phaseT > 1.7 * K) {
+        picked.ghost = true; mixing = false; phase = 'seek'; phaseT = 0;
+      } else if (phase === 'seek') {
+        const dx = HOLE.x - picked.x, dy = HOLE.y - picked.y, d = Math.hypot(dx, dy) || 1, sp = Math.min(9, d * .25 + 2);
+        picked.vx = lerp(picked.vx, (dx / d) * sp, .25); picked.vy = lerp(picked.vy, (dy / d) * sp, .25);
+        picked.x += picked.vx; picked.y += picked.vy;
+        if (d < 9 || phaseT > 2.5) { phase = 'tube'; phaseT = 0; }
+      } else if (phase === 'tube') {
+        if (phaseT / (1.9 * K) >= 1) {
+          const n = picked.n; balls = balls.filter(b => b !== picked); picked = null;
+          current = n; phase = 'reveal'; phaseT = 0;
+          const col = colOf(n), cnt = REDUCE ? 10 : (low ? 20 : 46);
+          for (let i = 0; i < cnt; i++) { const a = rnd(0, 6.283), s = rnd(2, 7); parts.push({ x: REVEAL.x, y: REVEAL.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 2, life: rnd(.6, 1.2), max: 1.2, col: col, r: rnd(2, 4.5) }); }
+          const cb = onReveal; onReveal = null; if (cb) cb();
+        }
+      } else if (phase === 'reveal' && phaseT > .8 * K) {
+        phase = 'idle'; if (api.onIdle) api.onIdle();
+      }
+    };
+
+    /* ----- dibujo ----- */
+    const drawBall = (x, y, r, n) => {
+      const col = colOf(n), g = ctx.createRadialGradient(x - r * .35, y - r * .4, r * .1, x, y, r);
+      g.addColorStop(0, '#fff'); g.addColorStop(.12, col); g.addColorStop(1, shade(col, -.35));
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
+      ctx.fillStyle = letterOf(n) === 'N' ? '#1e293b' : '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.font = '700 ' + Math.round(r * .8) + 'px ' + FONT; ctx.fillText(n, x, y + 1);
+    };
+    const drawBig = (x, y, r, n) => {
+      const L = letterOf(n), col = colOf(n), dark = L === 'N' ? '#1e293b' : '#fff', usePhoto = $('photoOn').checked && photoOK, showL = state.mode === 75;
+      const g = ctx.createRadialGradient(x - r * .35, y - r * .4, r * .1, x, y, r);
+      g.addColorStop(0, '#fff'); g.addColorStop(.1, col); g.addColorStop(1, shade(col, -.3));
+      ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = low ? 0 : 28; ctx.shadowOffsetY = low ? 0 : 12;
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill(); ctx.restore();
+      const ri = r * .91;
+      if (usePhoto) {
+        ctx.save(); ctx.beginPath(); ctx.arc(x, y, ri, 0, 6.283); ctx.clip(); ctx.drawImage(photo, x - ri, y - ri, ri * 2, ri * 2); ctx.restore();
+      } else {
+        const ig = ctx.createRadialGradient(x, y - r * .2, 4, x, y, ri);
+        ig.addColorStop(0, shade(col, -.1)); ig.addColorStop(1, shade(col, -.35));
+        ctx.fillStyle = ig; ctx.beginPath(); ctx.arc(x, y, ri, 0, 6.283); ctx.fill();
+        ctx.fillStyle = dark; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        if (showL) { ctx.font = '700 ' + Math.round(r * .42) + 'px ' + FONT; ctx.fillText(L, x, y - r * .5); }
+        ctx.font = '700 ' + Math.round(r * (showL ? .95 : 1.1)) + 'px ' + FONT; ctx.fillText(n, x, y + (showL ? r * .12 : 0));
+      }
+      const hl = ctx.createRadialGradient(x - r * .4, y - r * .6, 0, x - r * .4, y - r * .6, r * .5);
+      hl.addColorStop(0, 'rgba(255,255,255,.5)'); hl.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = hl; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
+      if (usePhoto) {
+        const pw = r * (showL ? 1.42 : 1.0), ph = r * .56, px = x - pw / 2, py = y + r * .62 - ph / 2;
+        ctx.fillStyle = col; ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(3, r * .045);
+        rrect(px, py, pw, ph, ph / 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = dark; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+        if (showL) {
+          ctx.font = '700 ' + Math.round(r * .3) + 'px ' + FONT; ctx.fillText(L, px + pw * .24, py + ph / 2 + 1);
+          ctx.font = '700 ' + Math.round(r * .5) + 'px ' + FONT; ctx.fillText(n, px + pw * .64, py + ph / 2 + 2);
+        } else { ctx.font = '700 ' + Math.round(r * .5) + 'px ' + FONT; ctx.fillText(n, x, py + ph / 2 + 2); }
+      }
+    };
+
+    const render = () => {
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#1b2742'; ctx.beginPath(); ctx.moveTo(CX - 120, CY + R + 6); ctx.lineTo(CX + 120, CY + R + 6); ctx.lineTo(CX + 150, H - 8); ctx.lineTo(CX - 150, H - 8); ctx.closePath(); ctx.fill();
+      const wx = CX - R - 34, wy = CY;
+      ctx.strokeStyle = '#3a4b6e'; ctx.lineWidth = 6; ctx.beginPath(); ctx.arc(wx, wy, 18, 0, 6.283); ctx.stroke();
+      ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(wx - Math.cos(crank) * 18, wy - Math.sin(crank) * 18); ctx.lineTo(wx + Math.cos(crank) * 18, wy + Math.sin(crank) * 18); ctx.stroke();
+      ctx.fillStyle = '#fbbf24'; ctx.beginPath(); ctx.arc(wx + Math.cos(crank) * 18, wy + Math.sin(crank) * 18, 6, 0, 6.283); ctx.fill();
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      const tube = (w, c) => { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); path.pts.forEach((p, i) => { if (i) ctx.lineTo(p.x, p.y); else ctx.moveTo(p.x, p.y); }); ctx.stroke(); };
+      tube(46, 'rgba(160,185,255,.35)'); tube(38, '#0e1729'); tube(2, 'rgba(255,255,255,.08)');
+      const gl = ctx.createRadialGradient(CX - 60, CY - 70, 20, CX, CY, R);
+      gl.addColorStop(0, 'rgba(120,160,255,.10)'); gl.addColorStop(1, 'rgba(60,90,180,.06)');
+      ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(CX, CY, R, 0, 6.283); ctx.fill();
+      for (let i = 0; i < balls.length; i++) { const b = balls[i]; if (!(b.ghost && phase === 'tube')) drawBall(b.x, b.y, BR, b.n); }
+      ctx.strokeStyle = 'rgba(190,210,255,.55)'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(CX, CY, R + 2, 0, 6.283); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.lineWidth = 7; ctx.beginPath(); ctx.arc(CX, CY, R - 10, Math.PI * 1.08, Math.PI * 1.38); ctx.stroke();
+      ctx.fillStyle = '#0e1729'; ctx.beginPath(); ctx.arc(HOLE.x, HOLE.y, 22, 0, 6.283); ctx.fill();
+      ctx.strokeStyle = 'rgba(190,210,255,.6)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(HOLE.x, HOLE.y, 22, 0, 6.283); ctx.stroke();
+      if (picked && phase === 'seek') drawBall(picked.x, picked.y, BR, picked.n);
+      ctx.strokeStyle = 'rgba(255,255,255,.12)'; ctx.setLineDash([8, 8]); ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(REVEAL.x, REVEAL.y, REVEAL.r + 8, 0, 6.283); ctx.stroke(); ctx.setLineDash([]);
+      if (picked && phase === 'tube') {
+        const u = clamp(phaseT / (1.9 * K), 0, 1), p = pathAt(easeInOut(u));
+        drawBall(p.x, p.y, lerp(BR, 40, easeInOut(u)), picked.n);
+      }
+      if (current) {
+        const k = phase === 'reveal' ? clamp(phaseT / (.7 * K), 0, 1) : 1;
+        drawBig(REVEAL.x, REVEAL.y, lerp(40, REVEAL.r, easeOutBack(k)), current);
+      } else if (phase !== 'tube' && phase !== 'reveal') {
+        ctx.fillStyle = 'rgba(255,255,255,.18)'; ctx.font = '700 64px ' + FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('?', REVEAL.x, REVEAL.y);
+      }
+      for (let i = 0; i < parts.length; i++) { const p = parts[i]; ctx.globalAlpha = clamp(p.life / p.max, 0, 1); ctx.fillStyle = p.col; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.283); ctx.fill(); }
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.font = '600 12px ' + FONT; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText('ANTERIORES', 500, 497);
+      const now = performance.now();
+      history.forEach((h, i) => { const s = clamp((now - h.born) / 400, 0, 1); drawBall(582 + i * 36, 497, 14 * easeOutBack(s), h.n); });
+    };
+
+    let last = performance.now(), acc = 0;
+    const loop = now => {
+      const raw = (now - last) / 1000; last = now;
+      const dt = Math.min(.05, raw);
+      if (running && !document.hidden) {
+        acc += dt;
+        while (acc >= 1 / 60) { step(1 / 60); advance(1 / 60); acc -= 1 / 60; }
+        render();
+        if (!low && perfN < 120 && raw < 1) { perfN++; perfSum += raw; if (perfN === 120 && perfSum / perfN > .038) { low = true; fit(); } }
+      } else acc = 0;
+      requestAnimationFrame(loop);
+    };
+    fit(); requestAnimationFrame(loop);
+
+    api.start = start; api.sync = sync; api.abort = abort;
+    api.busy = () => phase !== 'idle';
+    api.enabled = () => $('tombOn').checked;
+    api.apply = () => {
+      const on = api.enabled();
+      running = on; document.body.classList.toggle('tomb-on', on); $('tombPanel').hidden = !on;
+      if (on) { fit(); sync(); }
+    };
+    return api;
+  })();
+  Tomb.onIdle = () => { $('draw').disabled = state.drawn.length >= state.mode; $('undo').disabled = !state.drawn.length; };
+
   /* ---------- eventos ---------- */
   $('draw').onclick = draw;
   $('auto').onclick = () => timer ? stopAuto() : startAuto();
   $('secs').onchange = () => { if (timer) { stopAuto(); startAuto(); } };
   $('repeat').onclick = () => { const n = state.drawn[state.drawn.length - 1]; if (n) announce(n, lastG); };
-  $('undo').onclick = () => { if (!state.drawn.length) return; state.drawn.pop(); save(); render(); };
+  $('undo').onclick = () => { if (Tomb.busy() || !state.drawn.length) return; state.drawn.pop(); save(); render(); };
   $('reset').onclick = async () => { if (!state.drawn.length || await askConfirm('¿Empezar un juego nuevo? Se borrarán las balotas que ya salieron (los cartones se conservan).')) newGame(); };
   $('mode').onchange = async e => {
     const m = +e.target.value;
@@ -1295,6 +1554,7 @@
   $('pattern').onchange = () => { $('verdict').innerHTML = ''; $('near').innerHTML = ''; checkWinners(); };
   $('alertWin').onchange = checkWinners;
   PREF_IDS.forEach(id => $(id).addEventListener('change', savePrefs));
+  $('tombOn').addEventListener('change', () => { Tomb.apply(); if (Tomb.enabled()) $('draw').disabled = state.drawn.length >= state.mode; });
   $('photoOn').addEventListener('change', () => render());
 
   document.addEventListener('keydown', e => {
@@ -1311,6 +1571,7 @@
   buildBoard();
   fillPatterns();
   loadPrefs();
+  Tomb.apply();
   renderCards();
   render();
   if (state.drawn.length) { $('resumeN').textContent = state.drawn.length; $('resumeBanner').hidden = false; }

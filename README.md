@@ -8,6 +8,7 @@ Página web que saca las balotas al azar, las anuncia en voz alta en español y 
 - Sorteo aleatorio sin repetir (usa `crypto.getRandomValues`).
 - **Voz en español de mujer, de hombre o alternando las dos.** Si el dispositivo no tiene una voz masculina o femenina, usa la misma voz con el tono cambiado.
 - Modo **automático** con intervalo configurable (4 a 20 segundos).
+- **Tómbola animada:** las balotas rebotan en un globo de cristal, se mezclan con aire y una sale por el tubo hasta la pantalla grande, donde aparece con tu foto y el número. La balota se marca en el tablero y se anuncia cuando termina de salir (unos 5 segundos). Se puede apagar en «Animación de tómbola»; si el equipo va lento, la página reduce los efectos sola.
 - Tablero con las balotas que ya salieron y orden de salida.
 - Botones para **repetir** la última balota, **deshacer** y **nuevo juego**.
 - **Registro de cartones** con su número interno: se pegan, se cargan desde un archivo o se descargan como copia.
